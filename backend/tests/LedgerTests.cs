@@ -260,6 +260,26 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
     }
 
+    [Fact]
+    public async Task ConcurrentReversals_OnlyOneSucceeds()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        var pay = await PayAsync(c, sid, b, 300);
+
+        var clients = Enumerable.Range(0, 10).Select(_ => Client()).ToArray();
+        var results = await Task.WhenAll(clients.Select(x =>
+            x.PostAsJsonAsync($"/payments/{pay.Id}/reversal", new { reason = "Concurrent double submit" })));
+
+        Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.Created));
+        Assert.Equal(9, results.Count(r => r.StatusCode == HttpStatusCode.Conflict));
+        var detail = await c.GetFromJsonAsync<Envelope>($"/students/{sid}");
+        Assert.Single(detail!.Payments, x => x.IsReversed);
+        Assert.Equal(1000, detail.Enrollment.Due);
+    }
+
     // ── cross-day reporting (the subtle brief rule) ──
     [Fact]
     public async Task ReversalOnLaterDay_IsCountedOnReversalDayAtOriginalBranch()
