@@ -30,6 +30,7 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         db.Payments.RemoveRange(db.Payments);
         db.EnrollmentCourses.RemoveRange(db.EnrollmentCourses);
         db.Enrollments.RemoveRange(db.Enrollments);
+        db.Students.RemoveRange(db.Students);
         db.Courses.RemoveRange(db.Courses);
         db.Programs.RemoveRange(db.Programs);
         db.Counters.RemoveRange(db.Counters);
@@ -407,6 +408,61 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         var row = Assert.Single(report.ByProgram);
         Assert.Equal(2, row.Students);
         Assert.Equal(1600, row.Due);
+    }
+
+    [Fact]
+    public async Task SameMobileSharesOneStudentRow_AndLatestNameWins()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var mobile = "019" + Random.Shared.Next(10000000, 99999999);
+
+        async Task<EnrollResp> Admit(string name)
+        {
+            var r = await c.PostAsJsonAsync("/students", new
+            {
+                studentName = name, mobile, branchId = b, programId = p,
+                courseIds = new[] { c1 }, discountPercent = 0
+            });
+            Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+            return (await r.Content.ReadFromJsonAsync<EnrollResp>())!;
+        }
+
+        await Admit("First Name");
+        var second = await Admit("Corrected Name");
+        Assert.Equal("Corrected Name", second.StudentName);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+        Assert.Equal(1, await db.Students.CountAsync(s => s.Mobile == mobile));
+        var studentId = await db.Students.Where(s => s.Mobile == mobile).Select(s => s.Id).SingleAsync();
+        Assert.Equal(2, await db.Enrollments.CountAsync(e => e.StudentId == studentId));
+    }
+
+    [Fact]
+    public async Task ConcurrentAdmissionsOfSameMobile_CreateOneStudentOnly()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var mobile = "017" + Random.Shared.Next(10000000, 99999999);
+
+        var clients = Enumerable.Range(0, 10).Select(_ => Client()).ToArray();
+        var results = await Task.WhenAll(clients.Select((x, i) =>
+            x.PostAsJsonAsync("/students", new
+            {
+                studentName = "Racer " + i, mobile, branchId = b, programId = p,
+                courseIds = new[] { c1 }, discountPercent = 0
+            })));
+
+        Assert.All(results, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+        Assert.Equal(1, await db.Students.CountAsync(s => s.Mobile == mobile));
+        var studentId = await db.Students.Where(s => s.Mobile == mobile).Select(s => s.Id).SingleAsync();
+        Assert.Equal(10, await db.Enrollments.CountAsync(e => e.StudentId == studentId));
     }
 
     [Fact]

@@ -45,7 +45,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         // Payment rows are immutable; whether a payment counts is decided by the Reversal table only.
         var paid = paidOverride ?? (e.Payments?.Sum(p => p.Amount) ?? 0);
         return new EnrollmentResponse(
-            e.Id, e.StudentName, e.Mobile, e.BranchId, e.Branch?.Name ?? "",
+            e.Id, e.Student?.Name ?? "", e.Student?.Mobile ?? "", e.BranchId, e.Branch?.Name ?? "",
             e.ProgramId, e.TrainingProgram?.Name ?? "", e.DiscountPercent,
             e.TotalFee, e.DiscountAmount, e.TotalPayable, paid,
             e.TotalPayable - paid, e.CreatedAt,
@@ -147,45 +147,74 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             throw new ValidationException("discountPercent may have at most 2 decimal places.");
 
         if (!await db.Branches.AnyAsync(b => b.Id == req.BranchId)) throw new NotFoundException("Branch not found.");
-        var program = await db.Programs.Include(p => p.Courses).FirstOrDefaultAsync(p => p.Id == req.ProgramId)
-                      ?? throw new NotFoundException("TrainingProgram not found.");
 
-        var ids = req.CourseIds.Distinct().ToList();
-        var chosen = program.Courses.Where(c => ids.Contains(c.Id)).ToList();
-        if (chosen.Count != ids.Count) throw new ValidationException("One or more course IDs are invalid for this program.");
+        var studentName = req.StudentName.Trim();
+        var mobile = req.Mobile.Trim();
 
-        var totalFee = chosen.Sum(c => (decimal)c.FeeAmount);
-        var discount = RoundHalfUp(totalFee * req.DiscountPercent / 100m);
-        var e = new Enrollment
+        Enrollment e;
+        for (var attempt = 0; ; attempt++)
         {
-            Id = NewId("en_"), StudentName = req.StudentName.Trim(), Mobile = req.Mobile.Trim(),
-            BranchId = req.BranchId, ProgramId = req.ProgramId,
-            DiscountPercent = req.DiscountPercent,
-            TotalFee = (long)totalFee, DiscountAmount = discount,
-            TotalPayable = (long)totalFee - discount
-        };
-        foreach (var c in chosen)
-            e.Courses.Add(new EnrollmentCourse
+            var program = await db.Programs.Include(p => p.Courses).FirstOrDefaultAsync(p => p.Id == req.ProgramId)
+                          ?? throw new NotFoundException("TrainingProgram not found.");
+
+            var ids = req.CourseIds.Distinct().ToList();
+            var chosen = program.Courses.Where(c => ids.Contains(c.Id)).ToList();
+            if (chosen.Count != ids.Count) throw new ValidationException("One or more course IDs are invalid for this program.");
+
+            // Mobile is the identity: reuse the same Students row for a returning student.
+            var student = await db.Students.FirstOrDefaultAsync(s => s.Mobile == mobile);
+            if (student is null)
             {
-                Id = NewId("ec_"), CourseId = c.Id, CourseName = c.Name, FeeAmount = c.FeeAmount
-            });
-        db.Enrollments.Add(e);
-        await OutboxAsync("EnrollmentCreated", new { e.Id, e.StudentName, e.TotalPayable });
-        await db.SaveChangesAsync();
+                student = new Student { Id = NewId("st_"), Name = studentName, Mobile = mobile };
+                db.Students.Add(student);
+            }
+            else if (student.Name != studentName)
+            {
+                student.Name = studentName;   // most recent admission corrects the spelling
+            }
+
+            var totalFee = chosen.Sum(c => (decimal)c.FeeAmount);
+            var discount = RoundHalfUp(totalFee * req.DiscountPercent / 100m);
+            e = new Enrollment
+            {
+                Id = NewId("en_"), StudentId = student.Id, Student = student,
+                BranchId = req.BranchId, ProgramId = req.ProgramId,
+                DiscountPercent = req.DiscountPercent,
+                TotalFee = (long)totalFee, DiscountAmount = discount,
+                TotalPayable = (long)totalFee - discount
+            };
+            foreach (var c in chosen)
+                e.Courses.Add(new EnrollmentCourse
+                {
+                    Id = NewId("ec_"), CourseId = c.Id, CourseName = c.Name, FeeAmount = c.FeeAmount
+                });
+            db.Enrollments.Add(e);
+            await OutboxAsync("EnrollmentCreated", new { e.Id, studentName, e.TotalPayable });
+
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateException ex) when (IsUniqueViolation(ex) && attempt == 0)
+            {
+                // Another cashier admitted the same mobile at the same instant.
+                // The whole save rolled back; retry once and reuse their Student row.
+                db.ChangeTracker.Clear();
+                continue;
+            }
+            break;
+        }
         await cache.InvalidateStudentAsync(e.Id);
         return ToResponse(e);
     }
 
     public async Task<List<StudentSummaryResponse>> GetStudentsAsync(string? search)
     {
-        var q = db.Enrollments.AsNoTracking().Include(e => e.TrainingProgram).AsQueryable();
+        var q = db.Enrollments.AsNoTracking().Include(e => e.Student).Include(e => e.TrainingProgram).AsQueryable();
         if (!string.IsNullOrWhiteSpace(search))
         {
             // Case-insensitive substring match on name OR mobile (partial phone
             // numbers work). ILIKE is PostgreSQL-specific, which is our database.
             var term = search.Trim();
-            q = q.Where(e => EF.Functions.ILike(e.StudentName, $"%{term}%")
-                          || EF.Functions.ILike(e.Mobile, $"%{term}%"));
+            q = q.Where(e => EF.Functions.ILike(e.Student.Name, $"%{term}%")
+                          || EF.Functions.ILike(e.Student.Mobile, $"%{term}%"));
         }
         var rows = await q.OrderByDescending(e => e.CreatedAt).ToListAsync();   // ALL students, no arbitrary cap
         var paidMap = await db.Payments.AsNoTracking()
@@ -196,14 +225,14 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         return rows.Select(e =>
         {
             var paid = paidMap.GetValueOrDefault(e.Id);
-            return new StudentSummaryResponse(e.Id, e.StudentName, e.Mobile,
+            return new StudentSummaryResponse(e.Id, e.Student?.Name ?? "", e.Student?.Mobile ?? "",
                 e.TrainingProgram?.Name ?? "", e.TotalPayable, paid, e.TotalPayable - paid);
         }).ToList();
     }
 
     public async Task<StudentDetailResponse> GetStudentAsync(string studentId)
     {
-        var e = await db.Enrollments.AsNoTracking().Include(x => x.Branch)
+        var e = await db.Enrollments.AsNoTracking().Include(x => x.Student).Include(x => x.Branch)
             .Include(x => x.TrainingProgram).Include(x => x.Courses)
             .FirstOrDefaultAsync(x => x.Id == studentId)
             ?? throw new NotFoundException("Student not found.");
@@ -340,14 +369,14 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
 
         var start = DhakaDayStartUtc(date);
         var end = start.AddDays(1);
-        var payments = await db.Payments.AsNoTracking().Include(p => p.Enrollment)
+        var payments = await db.Payments.AsNoTracking().Include(p => p.Enrollment).ThenInclude(x => x.Student)
             .Where(p => p.BranchId == branchId && p.ReceivedAt >= start && p.ReceivedAt < end)
             .OrderBy(p => p.ReceivedAt).ToListAsync();
         // Reversals are counted on the REVERSAL day at the ORIGINAL payment's branch,
         // even when the original payment was received on a different day.
         // (Filtering by the payment's received day would lose cross-day reversals.)
         var reversals = await db.Reversals.AsNoTracking()
-            .Include(r => r.Payment).ThenInclude(p => p.Enrollment)
+            .Include(r => r.Payment).ThenInclude(p => p.Enrollment).ThenInclude(x => x.Student)
             .Where(r => r.ReversedAt >= start && r.ReversedAt < end && r.Payment.BranchId == branchId)
             .ToListAsync();
 
@@ -356,9 +385,9 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             payments.Sum(p => p.Amount), reversals.Sum(r => r.Payment.Amount),
             payments.Sum(p => p.Amount) - reversals.Sum(r => r.Payment.Amount),
             payments.Select(p => new CollectionPaymentRow(p.ReceiptNo,
-                p.Enrollment?.StudentName ?? "", p.Amount, p.ReceivedAt)).ToList(),
+                p.Enrollment?.Student?.Name ?? "", p.Amount, p.ReceivedAt)).ToList(),
             reversals.Select(r => new CollectionReversalRow(r.Payment.ReceiptNo,
-                r.Payment.Enrollment?.StudentName ?? "", r.Payment.Amount, r.ReversedAt, r.Reason)).ToList());
+                r.Payment.Enrollment?.Student?.Name ?? "", r.Payment.Amount, r.ReversedAt, r.Reason)).ToList());
         await cache.SetCollectionAsync(branchId, date, resp);
         return resp;
     }

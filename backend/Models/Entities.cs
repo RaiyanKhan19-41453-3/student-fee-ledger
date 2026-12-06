@@ -55,13 +55,26 @@ public class Course
     public TrainingProgram TrainingProgram { get; set; } = null!;
 }
 
+/// <summary>A person. Mobile number is the identity used when admitting:
+/// the same mobile always attaches to the same Student row.</summary>
+public class Student
+{
+    public string Id { get; set; } = string.Empty;
+
+    [Required, MaxLength(150)] public string Name { get; set; } = string.Empty;
+    [Required, MaxLength(20)] public string Mobile { get; set; } = string.Empty;
+
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public ICollection<Enrollment> Enrollments { get; set; } = [];
+}
+
 /// <summary>An enrollment with fee/discount/payable frozen at admission time.</summary>
 public class Enrollment
 {
     public string Id { get; set; } = string.Empty;
 
-    [Required, MaxLength(150)] public string StudentName { get; set; } = string.Empty;
-    [Required, MaxLength(20)] public string Mobile { get; set; } = string.Empty;
+    [Required] public string StudentId { get; set; } = string.Empty;
 
     [Required] public string BranchId { get; set; } = string.Empty;   // enrollment branch
     [Required] public string ProgramId { get; set; } = string.Empty;
@@ -73,6 +86,7 @@ public class Enrollment
     public long TotalPayable { get; set; }    // TotalFee - DiscountAmount
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    public Student Student { get; set; } = null!;
     public Branch Branch { get; set; } = null!;
     public TrainingProgram TrainingProgram { get; set; } = null!;
     public ICollection<EnrollmentCourse> Courses { get; set; } = [];

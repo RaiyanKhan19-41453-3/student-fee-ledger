@@ -109,19 +109,13 @@ namespace Ledger.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("numeric(5,2)");
 
-                    b.Property<string>("Mobile")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
                     b.Property<string>("ProgramId")
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<string>("StudentName")
+                    b.Property<string>("StudentId")
                         .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
+                        .HasColumnType("text");
 
                     b.Property<long>("TotalFee")
                         .HasColumnType("bigint");
@@ -133,11 +127,9 @@ namespace Ledger.Migrations
 
                     b.HasIndex("BranchId");
 
-                    b.HasIndex("Mobile");
-
                     b.HasIndex("ProgramId");
 
-                    b.HasIndex("StudentName");
+                    b.HasIndex("StudentId");
 
                     b.ToTable("Enrollments");
                 });
@@ -163,6 +155,8 @@ namespace Ledger.Migrations
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CourseId");
 
                     b.HasIndex("EnrollmentId");
 
@@ -266,6 +260,34 @@ namespace Ledger.Migrations
                     b.ToTable("Reversals");
                 });
 
+            modelBuilder.Entity("Ledger.Models.Student", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Mobile")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Mobile")
+                        .IsUnique();
+
+                    b.HasIndex("Name");
+
+                    b.ToTable("Students");
+                });
+
             modelBuilder.Entity("Ledger.Models.TrainingProgram", b =>
                 {
                     b.Property<string>("Id")
@@ -323,13 +345,27 @@ namespace Ledger.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Ledger.Models.Student", "Student")
+                        .WithMany("Enrollments")
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.Navigation("Branch");
+
+                    b.Navigation("Student");
 
                     b.Navigation("TrainingProgram");
                 });
 
             modelBuilder.Entity("Ledger.Models.EnrollmentCourse", b =>
                 {
+                    b.HasOne("Ledger.Models.Course", null)
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Ledger.Models.Enrollment", "Enrollment")
                         .WithMany("Courses")
                         .HasForeignKey("EnrollmentId")
@@ -384,6 +420,11 @@ namespace Ledger.Migrations
             modelBuilder.Entity("Ledger.Models.Payment", b =>
                 {
                     b.Navigation("Reversal");
+                });
+
+            modelBuilder.Entity("Ledger.Models.Student", b =>
+                {
+                    b.Navigation("Enrollments");
                 });
 
             modelBuilder.Entity("Ledger.Models.TrainingProgram", b =>

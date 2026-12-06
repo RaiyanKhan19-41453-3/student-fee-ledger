@@ -7,6 +7,7 @@ public class LedgerDbContext(DbContextOptions<LedgerDbContext> options) : DbCont
 {
     public DbSet<Branch> Branches => Set<Branch>();
     public DbSet<BranchReceiptCounter> Counters => Set<BranchReceiptCounter>();
+    public DbSet<Student> Students => Set<Student>();
     public DbSet<TrainingProgram> Programs => Set<TrainingProgram>();
     public DbSet<Course> Courses => Set<Course>();
     public DbSet<Enrollment> Enrollments => Set<Enrollment>();
@@ -43,12 +44,20 @@ public class LedgerDbContext(DbContextOptions<LedgerDbContext> options) : DbCont
              .HasForeignKey(x => x.ProgramId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        mb.Entity<Student>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Mobile).IsUnique();   // mobile is the person's identity
+            e.HasIndex(x => x.Name);
+        });
+
         mb.Entity<Enrollment>(e =>
         {
             e.HasKey(x => x.Id);
-            e.HasIndex(x => x.Mobile);
-            e.HasIndex(x => x.StudentName);
+            e.HasIndex(x => x.StudentId);
             e.Property(x => x.DiscountPercent).HasPrecision(5, 2);
+            e.HasOne(x => x.Student).WithMany(s => s.Enrollments)
+             .HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Branch).WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.TrainingProgram).WithMany().HasForeignKey(x => x.ProgramId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -59,6 +68,8 @@ public class LedgerDbContext(DbContextOptions<LedgerDbContext> options) : DbCont
             e.HasIndex(x => x.EnrollmentId);
             e.HasOne(x => x.Enrollment).WithMany(en => en.Courses)
              .HasForeignKey(x => x.EnrollmentId).OnDelete(DeleteBehavior.Cascade);
+            // Referential integrity: a snapshot line always points at a real course.
+            e.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
         });
 
         mb.Entity<Payment>(e =>
