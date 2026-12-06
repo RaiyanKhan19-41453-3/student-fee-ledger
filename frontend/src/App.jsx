@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AppShell, Group, Select, Tabs, Title, Text, Paper, Button, TextInput,
-  NumberInput, Table, Badge, Alert, Divider, SimpleGrid,
+  NumberInput, Table, Badge, Alert, Divider, SimpleGrid, ActionIcon,
 } from '@mantine/core'
-import { IconCash, IconWallet } from '@tabler/icons-react'
+import { IconCash, IconPlus, IconTrash, IconWallet } from '@tabler/icons-react'
 import { apiFetch, getBranch, setBranch, bdTime, money, friendlyMessage } from './api.js'
 import { dhakaToday, dhakaLocalToUtc } from './time.js'
 import { allocateDiscount } from './money.js'
+import { draftToCourses } from './program.js'
 
 export default function App() {
   const [branch, setB] = useState(getBranch())
@@ -60,14 +61,18 @@ export default function App() {
     }, 'Branch created.')
   }
   async function createProgram() {
+    const courses = draftToCourses(form.courseDraft)
+    if (!courses) return
     await run(async () => {
-      await apiFetch('/programs', { method: 'POST', body: {
-        name: form.pname,
-        courses: (form.courses || '').split(',').map(s => s.trim()).filter(Boolean).map((name, i) => ({ name, feeAmount: Number((form.fees || '').split(',')[i] || 0) }))
-      } })
+      await apiFetch('/programs', { method: 'POST', body: { name: form.pname.trim(), courses } })
       setForm({}); await loadSetup()
     }, 'Program created.')
   }
+  // Draft rows: add / edit / remove freely until the program is saved.
+  const setDraft = fn => setForm(f => ({ ...f, courseDraft: fn(f.courseDraft || []) }))
+  const addCourseRow = () => setDraft(d => [...d, { name: '', fee: '' }])
+  const updateCourseRow = (i, patch) => setDraft(d => d.map((r, j) => j === i ? { ...r, ...patch } : r))
+  const removeCourseRow = i => setDraft(d => d.filter((_, j) => j !== i))
   async function patchFee(id) {
     await run(async () => { await apiFetch(`/courses/${id}`, { method: 'PATCH', body: { feeAmount: Number(form.newFee) } }); setForm({}); await loadSetup() }, 'Fee updated — existing students unchanged.')
   }
@@ -284,10 +289,29 @@ export default function App() {
               </Paper>
               <Paper p="md" withBorder radius="md">
                 <Title order={5} mb="sm">New program</Title>
-                <TextInput label="Name" placeholder="Web Development - Spring 2027" value={form.pname || ''} onChange={e => setForm({ ...form, pname: e.target.value })} />
-                <TextInput label="Courses (comma separated)" placeholder="Frontend, Backend, Database" mt="sm" value={form.courses || ''} onChange={e => setForm({ ...form, courses: e.target.value })} />
-                <TextInput label="Fees (comma separated)" placeholder="5000, 6000, 4000" mt="sm" value={form.fees || ''} onChange={e => setForm({ ...form, fees: e.target.value })} />
-                <Button mt="sm" loading={busy} onClick={createProgram} disabled={!form.pname || !form.courses}>Create</Button>
+                <TextInput label="Program name" placeholder="Web Development - Spring 2027" value={form.pname || ''} onChange={e => setForm({ ...form, pname: e.target.value })} />
+
+                <Text size="sm" fw={500} mt="sm">Courses</Text>
+                {(form.courseDraft || []).length === 0 &&
+                  <Text size="xs" c="dimmed">No courses yet — add at least one.</Text>}
+                {(form.courseDraft || []).map((row, i) => (
+                  <Group key={i} align="flex-end" mt="xs" wrap="nowrap">
+                    <TextInput label={i === 0 ? 'Course name' : undefined} placeholder="Frontend"
+                      style={{ flex: 2 }} value={row.name}
+                      onChange={e => updateCourseRow(i, { name: e.target.value })} />
+                    <NumberInput label={i === 0 ? 'Fee (Taka)' : undefined} placeholder="5000" min={1}
+                      style={{ flex: 1 }} value={row.fee}
+                      onChange={v => updateCourseRow(i, { fee: v })} />
+                    <ActionIcon color="red" variant="light" size="lg" aria-label="Remove course"
+                      onClick={() => removeCourseRow(i)}><IconTrash size={16} /></ActionIcon>
+                  </Group>
+                ))}
+
+                <Group mt="sm">
+                  <Button variant="light" leftSection={<IconPlus size={16} />} onClick={addCourseRow}>Add course</Button>
+                  <Button loading={busy} onClick={createProgram}
+                    disabled={!form.pname?.trim() || !draftToCourses(form.courseDraft)}>Create program</Button>
+                </Group>
               </Paper>
               <Paper p="md" withBorder radius="md">
                 <Title order={5} mb="sm">Change course fee</Title>
