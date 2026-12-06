@@ -262,20 +262,6 @@ public class LedgerTests : IClassFixture<LedgerFixture>
     }
 
     [Fact]
-    public async Task ReceivedAtBeforeEnrollment_Rejected()
-    {
-        using var c = Client();
-        var b = await NewBranchAsync(c);
-        var (p, c1, _) = await NewProgramAsync(c);
-        var sid = await NewStudentAsync(c, b, p, [c1]);
-        var req = new HttpRequestMessage(HttpMethod.Post, $"/students/{sid}/payments")
-        { Content = JsonContent.Create(new { amount = 100, receivedAt = DateTime.UtcNow.AddDays(-3) }) };
-        req.Headers.Add("X-Branch-Id", b);
-        var r = await c.SendAsync(req);
-        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
-    }
-
-    [Fact]
     public async Task StudentSearch_IsCaseInsensitiveAndMatchesPartialMobile()
     {
         using var c = Client();
@@ -324,15 +310,8 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         var (p, c1, _) = await NewProgramAsync(c);
         var sid = await NewStudentAsync(c, b, p, [c1]);
 
-        // A payment taken 30h ago implies the student enrolled at least that long ago.
-        using (var scope = _factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
-            var enrollment = await db.Enrollments.FirstAsync(x => x.Id == sid);
-            enrollment.CreatedAt = DateTime.UtcNow.AddDays(-2);
-            await db.SaveChangesAsync();
-        }
-
+        // Backdating is allowed (late data entry), so this payment can be dated
+        // 30h ago even though the enrollment was just created.
         var paidInstant = DateTime.UtcNow.AddHours(-30);   // definitely a previous Dhaka day
         var pay = await PayAsync(c, sid, b, 500, paidInstant);
         var payDay = DateOnly.FromDateTime(paidInstant.AddHours(6)).ToString("yyyy-MM-dd");

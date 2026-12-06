@@ -51,7 +51,7 @@ reversal only (409 on second); collection day = Asia/Dhaka (UTC+6) regardless of
 
 ## Tests
 
-24 backend tests — 18 xUnit integration tests against a real PostgreSQL plus 6 mocked unit cases
+23 backend tests — 17 xUnit integration tests against a real PostgreSQL plus 6 mocked unit cases
 (Moq + in-memory DbContext, no server needed). Integration coverage: discount rounding, fee snapshot immutability,
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
@@ -102,7 +102,7 @@ backend/
   Models/       Student, Branch, Counter, TrainingProgram, Course, Enrollment, Payment, Reversal, OutboxEvent
   Dtos/         request/response records
   Middleware/   ExceptionHandlingMiddleware
-  tests/        18 integration + 6 mocked unit cases
+  tests/        17 integration + 6 mocked unit cases
 frontend/       React 18 + Mantine pages
 loadtest/       load test script
 DECISIONS.md    assumptions, trade-offs, production changes

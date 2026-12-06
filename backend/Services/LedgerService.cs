@@ -267,10 +267,9 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             var receivedAt = req.ReceivedAt?.ToUniversalTime() ?? DateTime.UtcNow;
             if (receivedAt > DateTime.UtcNow)
             { await tx.RollbackAsync(); throw new ValidationException("receivedAt cannot be in the future."); }
-            // Backdating is allowed (a cashier may enter a payment taken earlier),
-            // but money cannot be received before the student was enrolled.
-            if (receivedAt < locked.CreatedAt)
-            { await tx.RollbackAsync(); throw new ValidationException("receivedAt cannot be before the student's enrollment."); }
+            // Any past time is accepted: the brief lets the cashier enter when the
+            // money was actually taken, which can precede admission data entry or
+            // be typed at minute precision. Only the future is forbidden.
 
             // A payment counts toward due only if no Reversal row exists for it.
             var paid = await db.Payments

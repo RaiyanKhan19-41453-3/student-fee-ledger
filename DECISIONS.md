@@ -20,7 +20,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 8. **Per-student serialization:** both payment and reversal lock the *enrollment* row `FOR UPDATE` before computing due or checking reversal state. That blocks concurrent cashiers (and concurrent reversal) on the same student across multiple app instances. The lock lives in PostgreSQL, not in a process.
 9. **Overpayment → 422** (`OverpaymentException`, not 409), with due computed *after* acquiring the student lock: `due = totalPayable − SUM(non-reversed payments)`. Verified by a 40-request concurrency test (10 succeed, 30 × 422).
 10. **Payments are never edited or deleted.** Corrections are `POST /payments/{id}/reversal`. A second reversal is rejected with `409 ALREADY_REVERSED` (unique constraint on `Reversals.PaymentId` plus an explicit check).
-11. **`receivedAt` cannot be in the future**, validated in UTC. When omitted, the server uses `now()`. Backdating is bounded to the enrollment date or later (see item 47).
+11. **`receivedAt` cannot be in the future**, validated in UTC. When omitted, the server uses `now()`. Any past instant is accepted (see item 47).
 
 ## Dates & reports (Asia/Dhaka)
 
@@ -38,7 +38,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal. A background `OutboxWorker` drains them with retry/backoff semantics. In production this worker publishes to **RabbitMQ/Kafka**; the interface is already shaped for it. This gives at-least-once domain events without a distributed transaction.
 18. **Microservices/cloud-native:** the code is already split into Controller → Service → Repository with interfaces and DI, so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. (Layering: Controller → Service → EF Core DbContext; DbSets are the repositories and the DbContext is the unit of work.) Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
-20. **CI/CD:** GitHub Actions runs backend build + 24 backend tests (18 real-Postgres integration + 6 mocked unit cases) and 9 frontend unit tests (Dhaka time + discount allocation) + build on every push/PR.
+20. **CI/CD:** GitHub Actions runs backend build + 23 backend tests (17 real-Postgres integration + 6 mocked unit cases) and 9 frontend unit tests (Dhaka time + discount allocation) + build on every push/PR.
 
 ## Bonuses delivered
 
@@ -64,7 +64,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 34. **Redis connection is a singleton.** `ConnectionMultiplexer` is thread-safe; registering the cache service as scoped reconnected to Redis on every request.
 35. **UI fixes found by real browser testing:** the Setup branch form now posts the field names the API expects; the admission preview is actually rendered after Save; a reversal reason is required before the Reverse button enables; a stale localStorage branch is replaced by a real one after a DB reset.
 36. **Date parsing is culture-invariant** on both the controller and the service.
-37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 24 backend tests, 9 frontend tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
+37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 23 backend tests, 9 frontend tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
 
 ## Fourth audit (another actual re-check)
 
@@ -83,7 +83,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 ## Ambiguities raised in review (each resolved explicitly)
 
 46. **Reversal reason is mandatory.** `POST /payments/{id}/reversal` requires `reason` (2–300 chars). It is stored on the `Reversal` row (never on the payment), shown on the student details screen and in the daily collection reversal table, and the UI keeps the Reverse button disabled until a reason is typed. The brief's "কারণ লিখতে হবে" is therefore enforced by both API and UI.
-47. **Backdating policy for `receivedAt`:** any past instant is accepted **from the enrollment's `CreatedAt` up to now**. Earlier times are rejected with 400; future times were already rejected. Rationale: a cashier may record money taken earlier in the day, but a student cannot pay before enrolling. Reports attribute the payment to the Dhaka day of `receivedAt`, so backdating intentionally moves it to that day's report.
+47. **Backdating policy for `receivedAt`: any past instant is accepted; only the future is rejected.** The brief lets the cashier enter when the money was actually taken. A payment can legitimately precede the admission data entry (money taken, paperwork recorded later), and the UI time input has minute precision, so a lower bound tied to the enrollment instant would reject valid entries. Reports attribute the payment to the Dhaka day of `receivedAt`, so backdating intentionally moves it to that day's report. A production institute that closes its books per day would lock days instead of distrusting timestamps.
 48. **No month or installment dimension exists.** The brief speaks of paying "এক বা একাধিক দফায়" (in one or more installments); each installment is simply one `Payment` row against the enrollment's total due. There is no month, course, or installment ledger, and none is required. If an institute needed month-wise tracking, it would be a separate receivable schedule that allocates payments.
 49. **Course-wise discount is a display computation, not stored data.** The brief requires the discount to be rounded once on the total (half-up). For the admission screen's course-wise breakdown, the already-rounded total is split across courses with the largest-remainder method, so the per-course rows sum *exactly* to the stored total discount. It is never persisted and never used for due. An alternative (rounding each course independently) would not add back up to the total, so it was rejected.
 50. **Search semantics:** case-insensitive substring (`ILIKE`) on student name **or** mobile, trimmed; a partial phone number works. Empty search returns all students. No pagination is implemented; the list is ordered newest first. At training-institute scale (thousands) this is fine; production would add paging.
