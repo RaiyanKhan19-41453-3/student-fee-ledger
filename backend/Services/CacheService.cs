@@ -46,9 +46,10 @@ public sealed class CacheService : ICacheService
 
     async Task<T?> GetAsync<T>(string key)
     {
+        if (Db is null) return default;
         try
         {
-            var v = await Db!.StringGetAsync(key);
+            var v = await Db.StringGetAsync(key);
             return v.IsNull ? default : JsonSerializer.Deserialize<T>(v.ToString()!, Json);
         }
         catch (Exception ex) { _logger.LogDebug(ex, "cache read failed {Key}", key); return default; }
@@ -56,7 +57,8 @@ public sealed class CacheService : ICacheService
 
     async Task SetAsync<T>(string key, T value, TimeSpan ttl)
     {
-        try { await Db!.StringSetAsync(key, JsonSerializer.Serialize(value, Json), ttl); }
+        if (Db is null) return;
+        try { await Db.StringSetAsync(key, JsonSerializer.Serialize(value, Json), ttl); }
         catch (Exception ex) { _logger.LogDebug(ex, "cache write failed {Key}", key); }
     }
 

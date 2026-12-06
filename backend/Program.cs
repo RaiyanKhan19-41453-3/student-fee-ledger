@@ -12,7 +12,9 @@ var conn = builder.Configuration.GetConnectionString("DefaultConnection")
 builder.Services.AddDbContext<LedgerDbContext>(o => o.UseNpgsql(conn));
 
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader()));
-builder.Services.AddScoped<ICacheService, CacheService>();
+// Singleton: ConnectionMultiplexer is thread-safe and must NOT be reconnected
+// on every request scope.
+builder.Services.AddSingleton<ICacheService, CacheService>();
 builder.Services.AddScoped<ILedgerService, LedgerService>();
 builder.Services.AddHostedService<OutboxWorker>();
 builder.Services.AddControllers();

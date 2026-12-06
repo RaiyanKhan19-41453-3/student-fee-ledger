@@ -61,7 +61,7 @@ public sealed class LedgerController(ILedgerService svc) : ControllerBase
     [HttpGet("/branches/{branchId}/collections")]
     public async Task<IActionResult> Collection(string branchId, [FromQuery] string date)
     {
-        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", out _))
+        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
             return BadRequest(new { error = "INVALID_DATE", message = "date must be YYYY-MM-DD." });
         return Ok(await svc.GetCollectionAsync(branchId, date));
     }

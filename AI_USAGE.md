@@ -1,6 +1,6 @@
 # AI Usage Disclosure
 
-Built with AI assistance (Claude in the OpenCode harness) for scaffolding, drafts and review.
+Built with an AI coding assistant in the OpenCode harness for scaffolding, drafts and review.
 All decisions were checked against the visual PDF and verified by running the app and tests.
 
 ## What AI was used for
@@ -31,6 +31,14 @@ All decisions were checked against the visual PDF and verified by running the ap
 | **Second audit:** raw 400 validation bodies not shown in the UI. | Client extracts `errors` messages; added an error boundary. |
 | **Second audit:** outbox workers on multiple instances could dispatch the same event. | `FOR UPDATE SKIP LOCKED`. |
 | **Second audit:** README title still said "School Admission System". | Corrected. |
+| **Third audit:** Setup branch form sent `{bcode,bname}` while the API expects `{code,name}` → branch creation from the UI always failed with 400. | Real browser test reproduced it; form now maps the fields; branch creation verified end-to-end. |
+| **Third audit:** after Save admission the preview was keyed on `detail.enrollment`, but the API returns a bare enrollment → the required course-wise fee/discount/payable preview never rendered. | Wrapped the response and stayed on the Admission tab; verified in the browser. |
+| **Third audit:** reversal reason was not enterable (UI always sent a default), though the brief requires a written reason. | Added a required reason field; Reverse stays disabled until it is filled; verified one reversal after a double-click. |
+| **Third audit:** a branch remembered in localStorage could be stale after a DB reset, so payments would target a non-existent branch. | Setup refresh now validates the remembered branch against the server list. |
+| **Third audit:** `/branches/{unknown}/collections` returned an empty 200 while `/dues` returned 404. | Collection now returns 404 for an unknown branch. |
+| **Third audit:** `char.IsDigit` accepted Bengali digits in branch codes, which would break the numeric 10-digit receipt rule. | ASCII-only validation. |
+| **Third audit:** receipt sequence at 100 million would silently produce an 11-digit receipt. | Explicit `RECEIPT_EXHAUSTED` guard. |
+| **Third audit:** `CacheService` was scoped, reconnecting to Redis on every request. | Registered as a singleton (`ConnectionMultiplexer` is thread-safe). |
 
 ## Verification performed
 
@@ -38,6 +46,7 @@ All decisions were checked against the visual PDF and verified by running the ap
 - `docker compose up --build` and a full browser walkthrough: setup → admission → payment → reversal → collection report.
 - UI bug found in walkthrough: student detail initially showed wrong paid/due (fixed before final).
 - Backend: 16/16 tests (10 integration + 6 mocked unit cases), 4/4 frontend time tests, frontend build, API error codes (400/404/409/422) verified live.
+- Third audit: a 53-check edge-case probe (validation, receipts, concurrency-adjacent paths, cross-day reports, 404/409/422) passed 53/53, plus a fresh `docker compose down -v && up --build` and a browser re-test of branch creation, admission preview, reversal reason and double-click.
 - Load test: 1,000 payments → 100 created, 900 × 422, no gaps/duplicates in receipt numbers.
 - Second audit of every PDF rule line-by-line, including the cross-day reversal rule and "payment cannot be changed".
 

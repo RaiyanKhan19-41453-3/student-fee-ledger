@@ -29,7 +29,9 @@ export default function App() {
     try {
       const [b, p] = await Promise.all([apiFetch('/branches'), apiFetch('/programs')])
       setBranches(b); setPrograms(p)
-      if (!branch && b.length) setB(b[0]);
+      // A branch remembered in localStorage may no longer exist (e.g. after a DB
+      // reset). Never keep paying under a stale branch id.
+      if (b.length && !b.some(x => x.id === branch?.id)) { setB(b[0]); setBranch(b[0]) }
     } catch (e) { setErr(friendlyMessage(e)) }
   }, [branch])
 
@@ -51,7 +53,10 @@ export default function App() {
   }
 
   async function createBranch() {
-    await run(async () => { await apiFetch('/branches', { method: 'POST', body: form }); setForm({}); await loadSetup() }, 'Branch created.')
+    await run(async () => {
+      await apiFetch('/branches', { method: 'POST', body: { code: form.bcode, name: form.bname } })
+      setForm({}); await loadSetup()
+    }, 'Branch created.')
   }
   async function createProgram() {
     await run(async () => {
@@ -72,7 +77,9 @@ export default function App() {
         programId: form.programId, courseIds: form.courseIds || [],
         discountPercent: Number(form.discount || 0)
       } })
-      setForm({}); setDetail(r); setTab('students'); await loadStudents()
+      // Keep the Admission tab open so the course-wise fee / discount / payable
+      // preview required by the brief is actually visible after Save.
+      setForm({}); setDetail({ enrollment: r, payments: [], reversals: [] }); await loadStudents()
     }, 'Admission saved.')
   }
   async function openStudent(id) {
@@ -90,7 +97,7 @@ export default function App() {
   }
   async function reverse(paymentId) {
     await run(async () => {
-      await apiFetch(`/payments/${paymentId}/reversal`, { method: 'POST', body: { reason: form.reason || 'Cashier mistake' } })
+      await apiFetch(`/payments/${paymentId}/reversal`, { method: 'POST', body: { reason: form.reason } })
       setForm({}); setDetail(await apiFetch(`/students/${detail.enrollment.id}`)); await loadStudents()
     }, 'Payment reversed.')
   }
@@ -208,11 +215,13 @@ export default function App() {
                   <NumberInput label="Amount (whole Taka)" min={1} value={form.amount ?? 0} onChange={v => setForm({ ...form, amount: v })} />
                   <TextInput type="datetime-local" label="Received at (optional, Dhaka time)" value={form.receivedAt || ''}
                     onChange={e => setForm({ ...form, receivedAt: e.target.value })} />
-                  <Button loading={busy} disabled={!branch || detail.enrollment.due <= 0} onClick={pay}>Take money</Button>
+                  <Button loading={busy} disabled={!branch || detail.enrollment.due <= 0 || !form.amount} onClick={pay}>Take money</Button>
                 </Group>
               </Paper>
 
               <Title order={5} mb="sm">Payments & reversals</Title>
+              <TextInput mb="sm" label="Reason for the next reversal (required)" placeholder="e.g. Wrong student / wrong amount"
+                value={form.reason || ''} onChange={e => setForm({ ...form, reason: e.target.value })} />
               <Paper withBorder radius="md">
                 <Table striped>
                   <Table.Thead><Table.Tr><Table.Th>Receipt</Table.Th><Table.Th>Branch</Table.Th><Table.Th>Amount</Table.Th><Table.Th>Received (Dhaka)</Table.Th><Table.Th>Status</Table.Th><Table.Th /></Table.Tr></Table.Thead>
@@ -221,7 +230,8 @@ export default function App() {
                       <Table.Td>{p.receiptNo}</Table.Td><Table.Td>{p.branchId}</Table.Td><Table.Td>{money(p.amount)}</Table.Td>
                       <Table.Td>{bdTime(p.receivedAt)}</Table.Td>
                       <Table.Td><Badge color={p.isReversed ? 'gray' : 'green'}>{p.isReversed ? 'REVERSED' : 'ACTIVE'}</Badge></Table.Td>
-                      <Table.Td>{!p.isReversed && <Button size="xs" variant="light" color="red" loading={busy} onClick={() => reverse(p.id)}>Reverse</Button>}</Table.Td>
+                      <Table.Td>{!p.isReversed && <Button size="xs" variant="light" color="red" loading={busy}
+                        disabled={!form.reason?.trim()} onClick={() => reverse(p.id)}>Reverse</Button>}</Table.Td>
                     </Table.Tr>
                   ))}</Table.Tbody>
                 </Table>

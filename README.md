@@ -74,7 +74,7 @@ It creates a branch, a program, 100 students, then fires **1,000 full-due paymen
 
 ```json
 {
-  "branchCode": "66",
+  "branchCode": "26",
   "students": 100,
   "paymentsAttempted": 1000,
   "created": 100,
@@ -85,7 +85,7 @@ It creates a branch, a program, 100 students, then fires **1,000 full-due paymen
   "lastReceipt": 100,
   "gaps": 0,
   "duplicates": 0,
-  "wallSeconds": "6.3"
+  "wallSeconds": "2.4"
 }
 ```
 

@@ -23,10 +23,16 @@ async function api(path, opts = {}) {
   const t0 = Date.now();
   const suffix = Date.now().toString().slice(-6);
 
-  // 1 branch with a 2-digit code
-  const code = String(10 + (Number(suffix) % 80));
-  const br = await api('/branches', { method: 'POST', body: { code, name: 'Load Branch ' + suffix } });
-  if (br.status !== 201) throw new Error('branch failed ' + JSON.stringify(br));
+  // 1 branch with a 2-digit code; codes are unique, so retry on collision
+  // with an earlier run instead of failing the whole load test.
+  let br, code = 10 + (Number(suffix) % 80);
+  for (let attempt = 0; attempt < 80; attempt++, code = code >= 89 ? 10 : code + 1) {
+    br = await api('/branches', { method: 'POST', body: { code: String(code), name: `Load Branch ${suffix}-${attempt}` } });
+    if (br.status === 201) break;
+    if (br.status !== 409) throw new Error('branch failed ' + JSON.stringify(br));
+  }
+  if (br.status !== 201) throw new Error('no free branch code: ' + JSON.stringify(br));
+  code = br.data.code;
   const branchId = br.data.id;
 
   // 1 program, 1 course with fee 1000
@@ -47,16 +53,10 @@ async function api(path, opts = {}) {
     students.push(r.data.id);
   }
 
-  // 1000 concurrent payments of the FULL due (1000) — only 100 can succeed
+  // 1000 payment attempts of the FULL due (1000) through a concurrent worker
+  // pool (10 attempts per student) — exactly one per student can succeed.
   let created = 0, rejected = 0, other = 0;
-  let idx = 0;
-  const tasks = Array.from({ length: 1000 }, () => studentId => {
-    const sid = studentId;
-    return api(`/students/${sid}/payments`, {
-      method: 'POST', headers: { 'X-Branch-Id': branchId }, body: { amount: 1000 }
-    });
-  });
-  // use a worker pool over the student list (10 payments per student)
+  const others = {};
   const jobs = [];
   for (const sid of students) for (let k = 0; k < 10; k++) jobs.push(sid);
   await Promise.all(Array.from({ length: 50 }, async () => {
@@ -67,7 +67,7 @@ async function api(path, opts = {}) {
       });
       if (r.status === 201) created++;
       else if (r.status === 422) rejected++;
-      else { other++; if (globalThis.__others) globalThis.__others[r.status] = (globalThis.__others[r.status]||0)+1; else globalThis.__others={[r.status]:1}; }
+      else { other++; others[r.status] = (others[r.status] || 0) + 1; }
     }
   }));
 
@@ -79,7 +79,7 @@ async function api(path, opts = {}) {
 
   console.log(JSON.stringify({
     branchCode: code, students: students.length, paymentsAttempted: 1000,
-    created, rejected422: rejected, other, otherCodes: globalThis.__others || {},
+    created, rejected422: rejected, other, otherCodes: others,
     receiptsChecked: seq.length, firstReceipt: seq[0], lastReceipt: seq[seq.length - 1],
     gaps, duplicates: dupes, wallSeconds: ((Date.now() - t0) / 1000).toFixed(1)
   }, null, 2));

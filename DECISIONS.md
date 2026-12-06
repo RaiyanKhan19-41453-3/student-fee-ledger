@@ -56,6 +56,16 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 29. **Outbox draining is multi-instance safe.** `FOR UPDATE SKIP LOCKED` gives each app instance a disjoint batch, so two workers cannot dispatch the same domain event.
 30. **No arbitrary 500-student cap** on `/students` — the brief says "সব student" (all students).
 
+## Third audit (actual re-check, not from memory)
+
+31. **Branch codes are exactly 2 ASCII digits.** `char.IsDigit` also accepts Bengali digits (`০১`), which would produce a non-numeric receipt; validation is now `'0'–'9'` only.
+32. **Receipt overflow is refused.** 2-digit code + 8-digit sequence is exactly 10 digits; at 100 million payments the counter would have produced an 11-digit receipt, so it now returns `409 RECEIPT_EXHAUSTED` instead.
+33. **Collection report for an unknown branch returns 404**, matching the branch due report, instead of an empty 200.
+34. **Redis connection is a singleton.** `ConnectionMultiplexer` is thread-safe; registering the cache service as scoped reconnected to Redis on every request.
+35. **UI fixes found by real browser testing:** the Setup branch form now posts the field names the API expects; the admission preview is actually rendered after Save; a reversal reason is required before the Reverse button enables; a stale localStorage branch is replaced by a real one after a DB reset.
+36. **Date parsing is culture-invariant** on both the controller and the service.
+37. **Verification method:** a 53-check edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 16 backend tests, 4 frontend tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
+
 ## What would change in production
 
 - Real payment gateway with idempotency keys and a reconciliation job.

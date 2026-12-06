@@ -30,7 +30,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     static readonly TimeSpan DhakaOffset = TimeSpan.FromHours(6);
     static DateTime DhakaDayStartUtc(string yyyyMmDd)
     {
-        var d = DateOnly.ParseExact(yyyyMmDd, "yyyy-MM-dd");
+        var d = DateOnly.ParseExact(yyyyMmDd, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         return new DateTime(d.Year, d.Month, d.Day, 0, 0, 0, DateTimeKind.Utc) - DhakaOffset;
     }
     static long RoundHalfUp(decimal value) => (long)decimal.Round(value, 0, MidpointRounding.AwayFromZero);
@@ -60,7 +60,10 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     // ── setup ────────────────────────────────────────────────────────────────
     public async Task<BranchResponse> CreateBranchAsync(CreateBranchRequest req)
     {
-        if (!req.Code.All(char.IsDigit)) throw new ValidationException("Branch code must be 2 digits.");
+        // ASCII digits only: char.IsDigit also accepts Bengali/Arabic-Indic digits,
+        // which would break the "10 numeric digits" receipt rule.
+        if (req.Code.Length != 2 || !req.Code.All(ch => ch is >= '0' and <= '9'))
+            throw new ValidationException("Branch code must be exactly 2 ASCII digits.");
         if (await db.Branches.AnyAsync(b => b.Code == req.Code))
             throw new ConflictException("DUPLICATE_CODE", "A branch with this code already exists.");
         var b = new Branch { Id = NewId("b_"), Code = req.Code, Name = req.Name.Trim() };
@@ -230,6 +233,10 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             var counter = await db.Counters.FromSqlInterpolated(
                 $"SELECT * FROM \"Counters\" WHERE \"BranchId\" = {branchId} FOR UPDATE").FirstOrDefaultAsync();
             if (counter is null) { await tx.RollbackAsync(); throw new NotFoundException("Branch counter not found."); }
+            // 2-digit branch code + 8-digit sequence = exactly 10 digits. Refuse
+            // rather than silently issue an 11-digit receipt at 100 million.
+            if (counter.LastNumber >= 99_999_999)
+            { await tx.RollbackAsync(); throw new ConflictException("RECEIPT_EXHAUSTED", "Receipt sequence for this branch is exhausted."); }
             counter.LastNumber += 1;
             var branch = await db.Branches.FirstAsync(b => b.Id == branchId);
 
@@ -303,6 +310,9 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     // ── daily collection (Asia/Dhaka day, reports never rewritten) ───────────
     public async Task<CollectionResponse> GetCollectionAsync(string branchId, string date)
     {
+        if (!await db.Branches.AnyAsync(b => b.Id == branchId))
+            throw new NotFoundException("Branch not found.");
+
         var cached = await cache.GetCollectionAsync(branchId, date);
         if (cached is not null) return cached;
 
