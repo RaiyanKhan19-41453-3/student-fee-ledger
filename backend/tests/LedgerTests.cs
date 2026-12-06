@@ -1,0 +1,298 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Ledger.Data;
+using Xunit;
+
+namespace Ledger.Tests;
+
+[CollectionDefinition("Ledger", DisableParallelization = true)]
+public class LedgerCollection;
+
+[Collection("Ledger")]
+public class LedgerTests : IClassFixture<LedgerFixture>
+{
+    readonly WebApplicationFactory<Program> _factory;
+
+    public LedgerTests(LedgerFixture fixture)
+    {
+        Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", fixture.ConnectionString);
+        _factory = new WebApplicationFactory<Program>();
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+        db.Database.Migrate();
+        // clean slate for repeatable local runs
+        db.Outbox.RemoveRange(db.Outbox);
+        db.Reversals.RemoveRange(db.Reversals);
+        db.Payments.RemoveRange(db.Payments);
+        db.EnrollmentCourses.RemoveRange(db.EnrollmentCourses);
+        db.Enrollments.RemoveRange(db.Enrollments);
+        db.Courses.RemoveRange(db.Courses);
+        db.Programs.RemoveRange(db.Programs);
+        db.Counters.RemoveRange(db.Counters);
+        db.Branches.RemoveRange(db.Branches);
+        db.SaveChanges();
+    }
+
+    HttpClient Client() => _factory.CreateClient();
+
+    static int _code = 10;
+    static string NextCode() => Interlocked.Increment(ref _code).ToString();
+
+    async Task<string> NewBranchAsync(HttpClient c, string? code = null)
+    {
+        var r = await c.PostAsJsonAsync("/branches", new
+        {
+            code = code ?? NextCode(),
+            name = "Branch " + Guid.NewGuid().ToString("N")[..8]
+        });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        return (await r.Content.ReadFromJsonAsync<BranchResp>())!.Id;
+    }
+
+    async Task<(string programId, string c1, string c2)> NewProgramAsync(HttpClient c)
+    {
+        var r = await c.PostAsJsonAsync("/programs", new
+        {
+            name = "Program " + Guid.NewGuid().ToString("N")[..8],
+            courses = new[] { new { name = "Frontend", feeAmount = 1000 }, new { name = "Backend", feeAmount = 2000 } }
+        });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var p = (await r.Content.ReadFromJsonAsync<ProgramResp>())!;
+        return (p.Id, p.Courses[0].Id, p.Courses[1].Id);
+    }
+
+    async Task<string> NewStudentAsync(HttpClient c, string branchId, string programId, string[] courseIds, decimal discount = 0)
+    {
+        var r = await c.PostAsJsonAsync("/students", new
+        {
+            studentName = "Student " + Guid.NewGuid().ToString("N")[..8],
+            mobile = "017" + Random.Shared.Next(10000000, 99999999),
+            branchId, programId, courseIds, discountPercent = discount
+        });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        return (await r.Content.ReadFromJsonAsync<EnrollResp>())!.Id;
+    }
+
+    async Task<PaymentResp> PayAsync(HttpClient c, string studentId, string branchId, long amount, DateTime? at = null)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, $"/students/{studentId}/payments")
+        {
+            Content = JsonContent.Create(new { amount, receivedAt = at })
+        };
+        req.Headers.Add("X-Branch-Id", branchId);
+        var r = await c.SendAsync(req);
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        return (await r.Content.ReadFromJsonAsync<PaymentResp>())!;
+    }
+
+    // ── money rules ──
+    [Fact]
+    public async Task DiscountRoundsHalfUp_AndFeeSnapshotImmuneToLaterChange()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, c2) = await NewProgramAsync(c);
+        // 1000+2000=3000; 25% = 750 exact
+        var sid = await NewStudentAsync(c, b, p, [c1, c2], 25m);
+        var detail = await c.GetFromJsonAsync<Envelope>($"/students/{sid}");
+        Assert.Equal(3000, detail!.Enrollment.TotalFee);
+        Assert.Equal(750, detail.Enrollment.DiscountAmount);
+        Assert.Equal(2250, detail.Enrollment.TotalPayable);
+
+        // change course fee — old enrollment must not change
+        var patch = await c.PatchAsJsonAsync($"/courses/{c1}", new { feeAmount = 9999 });
+        Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
+        var again = await c.GetFromJsonAsync<Envelope>($"/students/{sid}");
+        Assert.Equal(2250, again!.Enrollment.TotalPayable);
+        var snap = Assert.Single(again.Enrollment.Courses, x => x.CourseName == "Frontend");
+        Assert.Equal(1000, snap.FeeAmount);
+    }
+
+    [Fact]
+    public async Task DiscountHalfPointRoundsUp()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        // fee 1000, discount 8.75% = 87.5 -> 88
+        var r = await c.PostAsJsonAsync("/programs", new
+        {
+            name = "Half " + Guid.NewGuid().ToString("N")[..8],
+            courses = new[] { new { name = "Course C", feeAmount = 1000 } }
+        });
+        var p = (await r.Content.ReadFromJsonAsync<ProgramResp>())!;
+        var sid = await NewStudentAsync(c, b, p.Id, [p.Courses[0].Id], 8.75m);
+        var raw = await c.GetStringAsync($"/students/{sid}");
+        var d = await c.GetFromJsonAsync<Envelope>($"/students/{sid}");
+        Assert.True(d?.Enrollment is not null, raw);
+        Assert.Equal(88, d!.Enrollment.DiscountAmount);
+        Assert.Equal(912, d.Enrollment.TotalPayable);
+    }
+
+    // ── receipt numbering ──
+    [Fact]
+    public async Task ReceiptNumbersAreTenDigitsBranchCodedSequentialAndUnique()
+    {
+        using var c = Client();
+        var b1 = await NewBranchAsync(c, "91");
+        var b2 = await NewBranchAsync(c, "92");
+        var (p, c1, _) = await NewProgramAsync(c);
+        var s1 = await NewStudentAsync(c, b1, p, [c1]);
+        var s2 = await NewStudentAsync(c, b2, p, [c1]);
+
+        var r1 = await PayAsync(c, s1, b1, 100);
+        var r2 = await PayAsync(c, s1, b1, 200);
+        var r3 = await PayAsync(c, s2, b2, 100);
+
+        Assert.Equal(10, r1.ReceiptNo.Length);
+        Assert.StartsWith("91", r1.ReceiptNo);
+        Assert.StartsWith("92", r3.ReceiptNo);
+        Assert.Equal(long.Parse(r1.ReceiptNo[2..]) + 1, long.Parse(r2.ReceiptNo[2..]));
+
+        // failed overpayment must NOT burn a number
+        var before = long.Parse(r2.ReceiptNo[2..]);
+        var req = new HttpRequestMessage(HttpMethod.Post, $"/students/{s1}/payments")
+        { Content = JsonContent.Create(new { amount = 100000 }) };
+        req.Headers.Add("X-Branch-Id", b1);
+        var fail = await c.SendAsync(req);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, fail.StatusCode);
+        var r4 = await PayAsync(c, s1, b1, 100);
+        Assert.Equal(before + 1, long.Parse(r4.ReceiptNo[2..]));
+    }
+
+    [Fact]
+    public async Task ConcurrentPayments_NoDuplicateReceipts_NoOverbooking()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]); // payable 1000
+
+        var clients = Enumerable.Range(0, 40).Select(_ => Client()).ToArray();
+        var tasks = clients.Select(x => {
+            var req = new HttpRequestMessage(HttpMethod.Post, $"/students/{sid}/payments")
+            { Content = JsonContent.Create(new { amount = 100 }) };
+            req.Headers.Add("X-Branch-Id", b);
+            return x.SendAsync(req);
+        });
+        var results = await Task.WhenAll(tasks);
+        Assert.Equal(10, results.Count(r => r.StatusCode == HttpStatusCode.Created));
+        var codes = results.GroupBy(r => r.StatusCode).Select(g => $"{g.Key}:{g.Count()}").ToList();
+        Assert.True(results.All(r => r.StatusCode == HttpStatusCode.Created || r.StatusCode == HttpStatusCode.UnprocessableEntity),
+            "unexpected statuses: " + string.Join(",", codes));
+        Assert.Equal(30, results.Count(r => r.StatusCode == HttpStatusCode.UnprocessableEntity));
+        var detail = await c.GetFromJsonAsync<Envelope>($"/students/{sid}");
+        Assert.Equal(1000, detail!.Enrollment.TotalPaid);
+        Assert.Equal(0, detail.Enrollment.Due);
+    }
+
+    [Fact]
+    public async Task ConcurrentPaymentsAcrossBranches_NoDuplicateReceiptNumbers()
+    {
+        using var c = Client();
+        var b1 = await NewBranchAsync(c, "93");
+        var b2 = await NewBranchAsync(c, "94");
+        var (p, c1, _) = await NewProgramAsync(c);
+        var s1 = await NewStudentAsync(c, b1, p, [c1]);
+        var s2 = await NewStudentAsync(c, b2, p, [c1]);
+
+        var tasks = new List<Task<HttpResponseMessage>>();
+        for (int i = 0; i < 30; i++)
+        {
+            var branch = i % 2 == 0 ? b1 : b2;
+            var student = i % 2 == 0 ? s1 : s2;
+            var req = new HttpRequestMessage(HttpMethod.Post, $"/students/{student}/payments")
+            { Content = JsonContent.Create(new { amount = 25 }) };
+            req.Headers.Add("X-Branch-Id", branch);
+            tasks.Add(c.SendAsync(req));
+        }
+        var res = await Task.WhenAll(tasks);
+        Assert.All(res, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
+        var nums = new List<string>();
+        foreach (var r in res) nums.Add((await r.Content.ReadFromJsonAsync<PaymentResp>())!.ReceiptNo);
+        Assert.Equal(nums.Count, nums.Distinct().Count());
+        Assert.All(nums, n => Assert.Equal(10, n.Length));
+    }
+
+    // ── reversal ──
+    [Fact]
+    public async Task ReverseOnce_ReceiptNeverReused_ReportsByDhakaDay()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c, "95");
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        var pay = await PayAsync(c, sid, b, 500);
+        var day = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6)).ToString("yyyy-MM-dd");
+
+        var reportBefore = await c.GetFromJsonAsync<CollectionResp>($"/branches/{b}/collections?date={day}");
+        Assert.Contains(reportBefore!.Payments, x => x.ReceiptNo == pay.ReceiptNo);
+
+        var rev = await c.PostAsJsonAsync($"/payments/{pay.Id}/reversal", new { reason = "Wrong student" });
+        Assert.Equal(HttpStatusCode.Created, rev.StatusCode);
+        var second = await c.PostAsJsonAsync($"/payments/{pay.Id}/reversal", new { reason = "Again" });
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+
+        var after = await c.GetFromJsonAsync<Envelope>($"/students/{sid}");
+        Assert.Equal(1000, after!.Enrollment.Due);
+        Assert.True(after.Payments[0].IsReversed);
+
+        // reversal is counted on reversal day as negative; report shape stays stable
+        var reportAfter = await c.GetFromJsonAsync<CollectionResp>($"/branches/{b}/collections?date={day}");
+        Assert.Equal(reportBefore.TotalCollected, reportAfter!.TotalCollected);
+        Assert.Contains(reportAfter.Reversals, x => x.ReceiptNo == pay.ReceiptNo);
+    }
+
+    [Fact]
+    public async Task FutureReceivedAt_Rejected()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        var req = new HttpRequestMessage(HttpMethod.Post, $"/students/{sid}/payments")
+        { Content = JsonContent.Create(new { amount = 100, receivedAt = DateTime.UtcNow.AddDays(1) }) };
+        req.Headers.Add("X-Branch-Id", b);
+        var r = await c.SendAsync(req);
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    // DTOs
+    record BranchResp(string Id, string Code, string Name);
+    record CourseResp(string Id, string Name, long FeeAmount);
+    record ProgramResp(string Id, string Name, List<CourseResp> Courses);
+    record EnrollmentCourseResp(string CourseId, string CourseName, long FeeAmount);
+    record EnrollResp(string Id, string StudentName, long TotalPayable);
+    record Envelope(EnrollmentFull Enrollment, List<PaymentResp> Payments);
+    record EnrollmentFull(string Id, string StudentName, string Mobile, long TotalFee, long DiscountAmount,
+        long TotalPayable, long TotalPaid, long Due, decimal DiscountPercent, List<EnrollmentCourseResp> Courses);
+    record PaymentResp(string Id, string EnrollmentId, string BranchId, long Amount, DateTime ReceivedAt, string ReceiptNo, bool IsReversed);
+    record CollectionResp(string BranchId, string Date, string TimeZone, long TotalCollected, long TotalReversed,
+        long Net, List<CollectionPay> Payments, List<CollectionRev> Reversals);
+    record CollectionPay(string ReceiptNo, string StudentName, long Amount, DateTime ReceivedAt);
+    record CollectionRev(string ReceiptNo, string StudentName, long Amount, DateTime ReversedAt, string Reason);
+}
+
+public class LedgerFixture
+{
+    public string ConnectionString { get; }
+    public LedgerFixture()
+    {
+        var env = Environment.GetEnvironmentVariable("DATABASE_URL");
+        if (string.IsNullOrWhiteSpace(env))
+            throw new InvalidOperationException("Set DATABASE_URL for integration tests.");
+        var uri = new Uri(env);
+        var userInfo = uri.UserInfo.Split(':');
+        var b = new Npgsql.NpgsqlConnectionStringBuilder
+        {
+            Host = uri.Host, Port = uri.IsDefaultPort ? 5432 : uri.Port,
+            Database = uri.AbsolutePath.TrimStart('/'),
+            Username = Uri.UnescapeDataString(userInfo[0]),
+            Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : "",
+            Pooling = false
+        };
+        ConnectionString = b.ConnectionString;
+    }
+}

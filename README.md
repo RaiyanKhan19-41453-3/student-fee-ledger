@@ -1,0 +1,111 @@
+# School Admission System — README
+
+A production-style **Student Fee & Due Ledger** for an IT training institute with multiple branches.
+Cashiers enroll students, collect fees, issue gap-free branch-coded receipts, reverse mistakes,
+and reconcile daily collections. Built with .NET 10, PostgreSQL, Redis and React 18.
+
+## Quick start
+
+```bash
+docker compose up --build
+```
+
+- Frontend: http://localhost:5173
+- Backend: http://localhost:8080 — health `/health`, OpenAPI `/openapi/v1.json`
+
+Only Docker is required. Database and Redis connections are environment variables (see compose).
+
+**No login** — pick your branch from the dropdown at the top; payments are recorded under it.
+
+## Screens
+
+| Screen | What you can do |
+|---|---|
+| Admission | Enter student name/mobile, program, courses, discount % → see course-wise fee, discount, payable |
+| Student list | Search by name or mobile; see payable / collected / due |
+| Student details | Fee breakdown, payment history with receipts, "Take money" form (amount + optional time), Reverse button |
+| Daily collection | Pick a Dhaka day → collected, reversed, net, with rows; branch due report by program |
+| Setup (admin) | Create branches, programs with courses, change course fees |
+
+## API (exact contract from the brief)
+
+| # | Method | Path | Purpose |
+|---|---|---|---|
+| 1 | POST | `/branches` | create branch |
+| 2 | GET | `/branches` | all branches |
+| 3 | POST | `/programs` | program with courses |
+| 4 | GET | `/programs` | all programs with current fees |
+| 5 | PATCH | `/courses/{courseId}` | change course fee |
+| 6 | POST | `/students` | admission |
+| 7 | GET | `/students` | students with due (`?search=`) |
+| 8 | GET | `/students/{studentId}` | full account |
+| 9 | POST | `/students/{studentId}/payments` | take money (`X-Branch-Id` header) |
+| 10 | POST | `/payments/{paymentId}/reversal` | reverse payment |
+| 11 | GET | `/branches/{branchId}/collections?date=YYYY-MM-DD` | daily collection |
+| bonus | GET | `/branches/{branchId}/dues` | due by program |
+
+Core rules: integer Taka; discount 0–100 with max 2 decimals, rounded half-up; fee snapshots frozen at
+admission; `due = payable − non-reversed payments`; overpayment → **422**; receipts are 10 digits,
+branch-coded, sequential, gap-free and unique even under concurrency; payments immutable, one
+reversal only (409 on second); collection day = Asia/Dhaka (UTC+6) regardless of server timezone.
+
+## Tests
+
+7 xUnit integration tests against a real PostgreSQL: discount rounding, fee snapshot immutability,
+receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
+payments across branches, reversal-once + report stability, future `receivedAt` rejection.
+
+Test config: `DATABASE_URL` must point to an empty-ish Postgres (the fixture applies migrations and
+clears tables). Redis is optional — the app degrades gracefully.
+
+## Load test
+
+```bash
+node loadtest/loadtest.js http://localhost:8080
+```
+
+It creates a branch, a program, 100 students, then fires **1,000 concurrent full-due payments**.
+
+### Verified result (local run)
+
+```json
+{
+  "branchCode": "65",
+  "students": 100,
+  "paymentsAttempted": 1000,
+  "created": 100,
+  "rejected422": 900,
+  "other": 0,
+  "receiptsChecked": 100,
+  "firstReceipt": 1,
+  "lastReceipt": 100,
+  "gaps": 0,
+  "duplicates": 0,
+  "wallSeconds": "7.5"
+}
+```
+
+Exactly one successful payment per student, 900 overpayments rejected with 422, **zero 500s**,
+receipt numbers 1–100 with **no gaps and no duplicates**.
+
+## Project layout
+
+```
+backend/
+  Controllers/  LedgerController (11 endpoints + bonus)
+  Services/     LedgerService, CacheService, OutboxWorker, domain exceptions
+  Data/         LedgerDbContext + migrations
+  Models/       Branch, Counter, TrainingProgram, Course, Enrollment, Payment, Reversal, OutboxEvent
+  Dtos/         request/response records
+  Middleware/   ExceptionHandlingMiddleware
+  tests/        7 integration tests
+frontend/       React 18 + Mantine pages
+loadtest/       load test script
+DECISIONS.md    assumptions, trade-offs, production changes
+AI_USAGE.md     AI assistance disclosure
+```
+
+## License note
+
+Mantine 7 and Tabler icons are MIT; EF Core, Npgsql, StackExchange.Redis and ASP.NET Core are open
+source. No proprietary or restricted-license dependency is used.

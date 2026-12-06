@@ -1,0 +1,56 @@
+# Student Fee & Due Ledger — Decisions
+
+Where the brief was silent, these are the choices made and why. Also notes production changes.
+
+## Money & enrollment
+
+1. **All amounts are integer Taka (`long`).** The brief says "সব টাকা পূর্ণটাকায়". Discount percent is `decimal(5,2)` (0–100, max 2 decimals), validated on input.
+2. **Discount rounding is half-up** (`MidpointRounding.AwayFromZero`): 87.5 → 88. Matches the brief's example.
+3. **Payable/discount/fee are frozen at enrollment.** `Enrollment` stores `TotalFee`, `DiscountAmount`, `TotalPayable`; each `EnrollmentCourse` stores its own `CourseName` + `FeeAmount` snapshot. `PATCH /courses/{id}` changes only the course's current fee, so already-enrolled students are unaffected. This directly satisfies rule 3.
+4. **Duplicate course IDs on enrollment are removed** (`Distinct()`), so the same course can't be charged twice in one admission.
+
+## Receipt numbers (the audit-critical rule)
+
+5. **Format:** `branch code (2 digits) + zero-padded 8-digit sequence = exactly 10 digits`. The branch is identifiable from the number, as required. Codes are unique per branch.
+6. **Gap-free and duplicate-free:** each branch has a `Counters` row with `LastNumber`. In `POST /students/{id}/payments`, the counter row and the enrollment row are locked with `SELECT ... FOR UPDATE` inside one transaction. The counter is incremented and the payment (with its receipt number) is inserted in the **same `SaveChangesAsync`**. If anything fails, the whole transaction rolls back, so the number is never burned. Failed/overpaid attempts therefore leave no gap — verified in the load test.
+7. **No reuse after reversal:** a reversed payment keeps its receipt number; no counter is decremented. Reversal is a separate immutable row, unique per payment.
+
+## Concurrency & immutability
+
+8. **Per-student serialization:** both payment and reversal lock the *enrollment* row `FOR UPDATE` before computing due or checking reversal state. That blocks concurrent cashiers (and concurrent reversal) on the same student across multiple app instances. The lock lives in PostgreSQL, not in a process.
+9. **Overpayment → 422** (`OverpaymentException`, not 409), with due computed *after* acquiring the student lock: `due = totalPayable − SUM(non-reversed payments)`. Verified by a 40-request concurrency test (10 succeed, 30 × 422).
+10. **Payments are never edited or deleted.** Corrections are `POST /payments/{id}/reversal`. A second reversal is rejected with `409 ALREADY_REVERSED` (unique constraint on `Reversals.PaymentId` plus an explicit check).
+11. **`receivedAt` cannot be in the future**, validated in UTC. When omitted, the server uses `now()`.
+
+## Dates & reports (Asia/Dhaka)
+
+12. **Bangladesh is permanently UTC+6 (no DST).** A day boundary is computed as `DateOnly 00:00 − 6h` in UTC — no `TimeZoneInfo`/tzdata dependency, correct regardless of server timezone.
+13. **Collection report** for a Dhaka day = payments whose `receivedAt` falls in that Dhaka day **minus** reversals whose `ReversedAt` falls in that same day, attributed to the **original payment's branch**. This satisfies "reversal counted on the reversal day at the original branch" and "past reports never change" — the historical payment row is untouched; only the reversal day's report shows the negative entry.
+14. **UI shows all times converted to UTC+6** (`bdTime()` helper), independent of the cashier's computer timezone.
+
+## Redis usage
+
+15. **Redis caches read-heavy setup data** (`branches:all`, `programs:all`, 30-min TTL) and daily collection reports (5-min TTL). On create/patch/payment/reversal the relevant keys are invalidated.
+16. **Cache is an optimization, never the source of truth.** If Redis is unavailable, `CacheService` logs a warning and the app continues with DB-only reads. Correctness does not depend on the cache.
+
+## Event-driven production readiness (from the job description)
+
+17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal. A background `OutboxWorker` drains them with retry/backoff semantics. In production this worker publishes to **RabbitMQ/Kafka**; the interface is already shaped for it. This gives at-least-once domain events without a distributed transaction.
+18. **Microservices/cloud-native:** the code is already split into Controller → Service → Repository with interfaces and DI, so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. Env-var configuration, health check, Docker images and a CI workflow are in place.
+19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
+20. **CI/CD:** GitHub Actions runs backend build + 7 tests and frontend build on every push/PR.
+
+## Bonuses delivered
+
+21. **Branch due report** `GET /branches/{id}/dues` — total due split by program.
+22. **Own load test** `loadtest/loadtest.js` — 1,000 concurrent payments; results in README.
+
+## What would change in production
+
+- Real payment gateway with idempotency keys and a reconciliation job.
+- Move receipts to a dedicated allocation service/table per branch with advisory locks if a single branch exceeds ~1k payments/sec.
+- Object storage for receipts (PDF) instead of returning rows only.
+- Replace the local outbox drain with a real broker publisher + dead-letter queue.
+- Add authentication/roles (cashier vs admin) — the brief explicitly says no login.
+- Read replicas for collection reports; partition `Payments` by month.
+- Observability: metrics on receipt allocation latency, lock wait time, and outbox backlog; alert on any receipt gap (auditors treat gaps as theft).

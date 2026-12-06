@@ -1,0 +1,135 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace Ledger.Models;
+
+/// <summary>A physical collection counter. Code is embedded in receipt numbers.</summary>
+public class Branch
+{
+    public string Id { get; set; } = string.Empty;
+
+    [Required, MaxLength(2)]
+    public string Code { get; set; } = string.Empty;   // exactly 2 digits, e.g. "01"
+
+    [Required, MaxLength(150)]
+    public string Name { get; set; } = string.Empty;
+
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public BranchReceiptCounter? Counter { get; set; }
+}
+
+/// <summary>Per-branch, gap-free sequential receipt counter.</summary>
+public class BranchReceiptCounter
+{
+    public string BranchId { get; set; } = string.Empty;
+    public long LastNumber { get; set; }
+    public Branch Branch { get; set; } = null!;
+}
+
+/// <summary>A training program (e.g. "Web Development - Spring 2027 Batch").</summary>
+public class TrainingProgram
+{
+    public string Id { get; set; } = string.Empty;
+
+    [Required, MaxLength(200)]
+    public string Name { get; set; } = string.Empty;
+
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public ICollection<Course> Courses { get; set; } = [];
+}
+
+/// <summary>A course with a mutable current fee. Enrollments snapshot the fee.</summary>
+public class Course
+{
+    public string Id { get; set; } = string.Empty;
+
+    [Required] public string ProgramId { get; set; } = string.Empty;
+
+    [Required, MaxLength(150)]
+    public string Name { get; set; } = string.Empty;
+
+    public long FeeAmount { get; set; }   // whole Taka
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    public TrainingProgram TrainingProgram { get; set; } = null!;
+}
+
+/// <summary>An enrollment with fee/discount/payable frozen at admission time.</summary>
+public class Enrollment
+{
+    public string Id { get; set; } = string.Empty;
+
+    [Required, MaxLength(150)] public string StudentName { get; set; } = string.Empty;
+    [Required, MaxLength(20)] public string Mobile { get; set; } = string.Empty;
+
+    [Required] public string BranchId { get; set; } = string.Empty;   // enrollment branch
+    [Required] public string ProgramId { get; set; } = string.Empty;
+
+    [Range(0, 100)] public decimal DiscountPercent { get; set; }      // max 2 decimals
+
+    public long TotalFee { get; set; }        // snapshot sum of course fees
+    public long DiscountAmount { get; set; }  // rounded half-up
+    public long TotalPayable { get; set; }    // TotalFee - DiscountAmount
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    public Branch Branch { get; set; } = null!;
+    public TrainingProgram TrainingProgram { get; set; } = null!;
+    public ICollection<EnrollmentCourse> Courses { get; set; } = [];
+    public ICollection<Payment> Payments { get; set; } = [];
+}
+
+/// <summary>Frozen course fee snapshot for one enrollment line.</summary>
+public class EnrollmentCourse
+{
+    public string Id { get; set; } = string.Empty;
+    public string EnrollmentId { get; set; } = string.Empty;
+    public string CourseId { get; set; } = string.Empty;
+    public string CourseName { get; set; } = string.Empty;
+    public long FeeAmount { get; set; }   // snapshot — never changes
+    public Enrollment Enrollment { get; set; } = null!;
+}
+
+/// <summary>Immutable payment. Corrections are done as reversals only.</summary>
+public class Payment
+{
+    public string Id { get; set; } = string.Empty;
+    public string EnrollmentId { get; set; } = string.Empty;
+
+    /// <summary>The branch where money was received (may differ from enrollment branch).</summary>
+    public string BranchId { get; set; } = string.Empty;
+
+    public long Amount { get; set; }
+    public DateTime ReceivedAt { get; set; } = DateTime.UtcNow;  // UTC instant; report day = Asia/Dhaka
+    public string ReceiptNo { get; set; } = string.Empty;        // exactly 10 digits
+
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public bool IsReversed { get; set; }
+
+    public Enrollment Enrollment { get; set; } = null!;
+    public Branch Branch { get; set; } = null!;
+    public Reversal? Reversal { get; set; }
+}
+
+/// <summary>A reversal. One per payment; counted on the reversal day at original branch.</summary>
+public class Reversal
+{
+    public string Id { get; set; } = string.Empty;
+    public string PaymentId { get; set; } = string.Empty;
+    [Required, MaxLength(300)] public string Reason { get; set; } = string.Empty;
+    public DateTime ReversedAt { get; set; } = DateTime.UtcNow;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public Payment Payment { get; set; } = null!;
+}
+
+/// <summary>Transactional outbox — domain events written in the same DB transaction.
+/// A production worker would publish to RabbitMQ/Kafka; here it is drained locally.</summary>
+public class OutboxEvent
+{
+    public string Id { get; set; } = string.Empty;
+    public string Type { get; set; } = string.Empty;
+    public string Payload { get; set; } = string.Empty;
+    public bool Published { get; set; }
+    public int Attempts { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}

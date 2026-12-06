@@ -1,0 +1,373 @@
+using Ledger.Data;
+using Ledger.Dtos;
+using Ledger.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ledger.Services;
+
+public interface ILedgerService
+{
+    Task<BranchResponse> CreateBranchAsync(CreateBranchRequest req);
+    Task<List<BranchResponse>> GetBranchesAsync();
+    Task<ProgramResponse> CreateProgramAsync(CreateProgramRequest req);
+    Task<List<ProgramResponse>> GetProgramsAsync();
+    Task<ProgramResponse?> UpdateCourseFeeAsync(string courseId, UpdateCourseFeeRequest req);
+    Task<EnrollmentResponse> EnrollAsync(CreateEnrollmentRequest req);
+    Task<List<StudentSummaryResponse>> GetStudentsAsync(string? search);
+    Task<StudentDetailResponse> GetStudentAsync(string studentId);
+    Task<PaymentResponse> PayAsync(string studentId, string branchId, CreatePaymentRequest req);
+    Task<ReversalResponse> ReverseAsync(string paymentId, CreateReversalRequest req);
+    Task<CollectionResponse> GetCollectionAsync(string branchId, string date);
+    Task<BranchDueResponse> GetBranchDueAsync(string branchId);
+}
+
+public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogger<LedgerService> logger)
+    : ILedgerService
+{
+    static string NewId(string p) => p + Guid.NewGuid().ToString("N")[0..12].ToLowerInvariant();
+
+    // Bangladesh is permanently UTC+6 (no DST) — fixed offset, no tzdata dependency.
+    static readonly TimeSpan DhakaOffset = TimeSpan.FromHours(6);
+    static DateTime DhakaDayStartUtc(string yyyyMmDd)
+    {
+        var d = DateOnly.ParseExact(yyyyMmDd, "yyyy-MM-dd");
+        return new DateTime(d.Year, d.Month, d.Day, 0, 0, 0, DateTimeKind.Utc) - DhakaOffset;
+    }
+    static string DhakaIso(DateTime utcInstant) => utcInstant.Add(DhakaOffset).ToString("yyyy-MM-dd'T'HH:mm:ss");
+
+    static long RoundHalfUp(decimal value) => (long)decimal.Round(value, 0, MidpointRounding.AwayFromZero);
+
+    static EnrollmentResponse ToResponse(Enrollment e, long? paidOverride = null)
+    {
+        var paid = paidOverride ?? (e.Payments?.Where(p => !p.IsReversed).Sum(p => p.Amount) ?? 0);
+        return new EnrollmentResponse(
+            e.Id, e.StudentName, e.Mobile, e.BranchId, e.Branch?.Name ?? "",
+            e.ProgramId, e.TrainingProgram?.Name ?? "", e.DiscountPercent,
+            e.TotalFee, e.DiscountAmount, e.TotalPayable, paid,
+            e.TotalPayable - paid, e.CreatedAt,
+            e.Courses.Select(c => new EnrollmentCourseResponse(c.CourseId, c.CourseName, c.FeeAmount)).ToList());
+    }
+
+    async Task OutboxAsync(string type, object payload)
+    {
+        db.Outbox.Add(new OutboxEvent
+        {
+            Id = NewId("o_"), Type = type,
+            Payload = System.Text.Json.JsonSerializer.Serialize(payload)
+        });
+        await Task.CompletedTask;
+    }
+
+    // ── setup ────────────────────────────────────────────────────────────────
+    public async Task<BranchResponse> CreateBranchAsync(CreateBranchRequest req)
+    {
+        if (!req.Code.All(char.IsDigit)) throw new ValidationException("Branch code must be 2 digits.");
+        if (await db.Branches.AnyAsync(b => b.Code == req.Code))
+            throw new ConflictException("DUPLICATE_CODE", "A branch with this code already exists.");
+        var b = new Branch { Id = NewId("b_"), Code = req.Code, Name = req.Name.Trim() };
+        db.Branches.Add(b);
+        db.Counters.Add(new BranchReceiptCounter { BranchId = b.Id, LastNumber = 0 });
+        await db.SaveChangesAsync();
+        await cache.InvalidateSetupAsync();
+        return new BranchResponse(b.Id, b.Code, b.Name);
+    }
+
+    public async Task<List<BranchResponse>> GetBranchesAsync()
+    {
+        var cached = await cache.GetBranchesAsync();
+        if (cached is not null) return cached;
+        var list = await db.Branches.AsNoTracking().OrderBy(b => b.Code)
+            .Select(b => new BranchResponse(b.Id, b.Code, b.Name)).ToListAsync();
+        await cache.SetBranchesAsync(list);
+        return list;
+    }
+
+    public async Task<ProgramResponse> CreateProgramAsync(CreateProgramRequest req)
+    {
+        if (await db.Programs.AnyAsync(p => p.Name == req.Name.Trim()))
+            throw new ConflictException("DUPLICATE_PROGRAM", "A program with this name already exists.");
+        var p = new TrainingProgram { Id = NewId("pr_"), Name = req.Name.Trim() };
+        foreach (var c in req.Courses)
+            p.Courses.Add(new Course { Id = NewId("co_"), Name = c.Name.Trim(), FeeAmount = c.FeeAmount });
+        db.Programs.Add(p);
+        await db.SaveChangesAsync();
+        await cache.InvalidateSetupAsync();
+        return new ProgramResponse(p.Id, p.Name,
+            p.Courses.Select(c => new CourseResponse(c.Id, c.Name, c.FeeAmount, c.UpdatedAt)).ToList());
+    }
+
+    public async Task<List<ProgramResponse>> GetProgramsAsync()
+    {
+        var cached = await cache.GetProgramsAsync();
+        if (cached is not null) return cached;
+        var list = await db.Programs.AsNoTracking().Include(p => p.Courses)
+            .OrderBy(p => p.Name)
+            .Select(p => new ProgramResponse(p.Id, p.Name, p.Courses
+                .OrderBy(c => c.Name)
+                .Select(c => new CourseResponse(c.Id, c.Name, c.FeeAmount, c.UpdatedAt)).ToList()))
+            .ToListAsync();
+        await cache.SetProgramsAsync(list);
+        return list;
+    }
+
+    public async Task<ProgramResponse?> UpdateCourseFeeAsync(string courseId, UpdateCourseFeeRequest req)
+    {
+        var c = await db.Courses.FirstOrDefaultAsync(x => x.Id == courseId);
+        if (c is null) return null;
+        c.FeeAmount = req.FeeAmount;                 // only current fee changes
+        c.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        await cache.InvalidateSetupAsync();
+        return await db.Programs.AsNoTracking().Include(p => p.Courses)
+            .Where(p => p.Id == c.ProgramId)
+            .Select(p => new ProgramResponse(p.Id, p.Name, p.Courses
+                .Select(x => new CourseResponse(x.Id, x.Name, x.FeeAmount, x.UpdatedAt)).ToList()))
+            .FirstAsync();
+    }
+
+    // ── enrollment ───────────────────────────────────────────────────────────
+    public async Task<EnrollmentResponse> EnrollAsync(CreateEnrollmentRequest req)
+    {
+        if (req.DiscountPercent < 0 || req.DiscountPercent > 100) throw new ValidationException("discountPercent must be between 0 and 100.");
+        if (req.DiscountPercent * 100 != decimal.Truncate(req.DiscountPercent * 100))
+            throw new ValidationException("discountPercent may have at most 2 decimal places.");
+
+        if (!await db.Branches.AnyAsync(b => b.Id == req.BranchId)) throw new NotFoundException("Branch not found.");
+        var program = await db.Programs.Include(p => p.Courses).FirstOrDefaultAsync(p => p.Id == req.ProgramId)
+                      ?? throw new NotFoundException("TrainingProgram not found.");
+
+        var ids = req.CourseIds.Distinct().ToList();
+        var chosen = program.Courses.Where(c => ids.Contains(c.Id)).ToList();
+        if (chosen.Count != ids.Count) throw new ValidationException("One or more course IDs are invalid for this program.");
+
+        var totalFee = chosen.Sum(c => (decimal)c.FeeAmount);
+        var discount = RoundHalfUp(totalFee * req.DiscountPercent / 100m);
+        var e = new Enrollment
+        {
+            Id = NewId("en_"), StudentName = req.StudentName.Trim(), Mobile = req.Mobile.Trim(),
+            BranchId = req.BranchId, ProgramId = req.ProgramId,
+            DiscountPercent = req.DiscountPercent,
+            TotalFee = (long)totalFee, DiscountAmount = discount,
+            TotalPayable = (long)totalFee - discount
+        };
+        foreach (var c in chosen)
+            e.Courses.Add(new EnrollmentCourse
+            {
+                Id = NewId("ec_"), CourseId = c.Id, CourseName = c.Name, FeeAmount = c.FeeAmount
+            });
+        db.Enrollments.Add(e);
+        await OutboxAsync("EnrollmentCreated", new { e.Id, e.StudentName, e.TotalPayable });
+        await db.SaveChangesAsync();
+        await cache.InvalidateStudentAsync(e.Id);
+        return ToResponse(e);
+    }
+
+    public async Task<List<StudentSummaryResponse>> GetStudentsAsync(string? search)
+    {
+        var q = db.Enrollments.AsNoTracking().Include(e => e.TrainingProgram).AsQueryable();
+        if (!string.IsNullOrWhiteSpace(search))
+            q = q.Where(e => e.StudentName.Contains(search) || e.Mobile.Contains(search));
+        var rows = await q.OrderByDescending(e => e.CreatedAt).Take(500).ToListAsync();
+        var paidMap = await db.Payments.AsNoTracking()
+            .Where(p => !p.IsReversed && p.EnrollmentId != null)
+            .GroupBy(p => p.EnrollmentId)
+            .Select(g => new { g.Key, Paid = g.Sum(p => p.Amount) })
+            .ToDictionaryAsync(x => x.Key, x => x.Paid);
+        return rows.Select(e =>
+        {
+            var paid = paidMap.GetValueOrDefault(e.Id);
+            return new StudentSummaryResponse(e.Id, e.StudentName, e.Mobile,
+                e.TrainingProgram?.Name ?? "", e.TotalPayable, paid, e.TotalPayable - paid);
+        }).ToList();
+    }
+
+    public async Task<StudentDetailResponse> GetStudentAsync(string studentId)
+    {
+        var e = await db.Enrollments.AsNoTracking().Include(x => x.Branch)
+            .Include(x => x.TrainingProgram).Include(x => x.Courses)
+            .FirstOrDefaultAsync(x => x.Id == studentId)
+            ?? throw new NotFoundException("Student not found.");
+        var payments = await db.Payments.AsNoTracking().Where(p => p.EnrollmentId == studentId)
+            .OrderBy(p => p.ReceivedAt).ToListAsync();
+        var reversals = await db.Reversals.AsNoTracking()
+            .Where(r => payments.Select(p => p.Id).Contains(r.PaymentId))
+            .ToListAsync();
+        return new StudentDetailResponse(ToResponse(e, payments.Where(p => !p.IsReversed).Sum(p => p.Amount)),
+            payments.Select(p => new PaymentResponse(p.Id, p.EnrollmentId, p.BranchId, p.Amount,
+                p.ReceivedAt, p.ReceiptNo, p.IsReversed)).ToList(),
+            reversals.Select(r => new ReversalResponse(r.Id, r.PaymentId, r.Reason, r.ReversedAt)).ToList());
+    }
+
+    // ── payment: the critical path ───────────────────────────────────────────
+    public async Task<PaymentResponse> PayAsync(string studentId, string branchId, CreatePaymentRequest req)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        try
+        {
+            // 1. Serialise ALL operations on this student across processes (incl. reversal).
+            var locked = await db.Enrollments.FromSqlInterpolated(
+                $"SELECT * FROM \"Enrollments\" WHERE \"Id\" = {studentId} FOR UPDATE").FirstOrDefaultAsync();
+            if (locked is null) { await tx.RollbackAsync(); throw new NotFoundException("Student not found."); }
+            if (!await db.Branches.AnyAsync(b => b.Id == branchId))
+            { await tx.RollbackAsync(); throw new NotFoundException("Branch not found."); }
+
+            var receivedAt = req.ReceivedAt?.ToUniversalTime() ?? DateTime.UtcNow;
+            if (receivedAt > DateTime.UtcNow)
+            { await tx.RollbackAsync(); throw new ValidationException("receivedAt cannot be in the future."); }
+
+            var paid = await db.Payments.Where(p => p.EnrollmentId == studentId && !p.IsReversed)
+                .SumAsync(p => p.Amount);
+            var due = locked.TotalPayable - paid;
+            if (req.Amount > due)
+            { await tx.RollbackAsync(); throw new OverpaymentException("Amount exceeds the student's due."); }
+
+            // 2. Lock the per-branch counter; increment and payment are in ONE transaction.
+            var counter = await db.Counters.FromSqlInterpolated(
+                $"SELECT * FROM \"Counters\" WHERE \"BranchId\" = {branchId} FOR UPDATE").FirstOrDefaultAsync();
+            if (counter is null) { await tx.RollbackAsync(); throw new NotFoundException("Branch counter not found."); }
+            counter.LastNumber += 1;
+            var branch = await db.Branches.FirstAsync(b => b.Id == branchId);
+
+            var payment = new Payment
+            {
+                Id = NewId("pa_"), EnrollmentId = studentId, BranchId = branchId,
+                Amount = req.Amount, ReceivedAt = receivedAt,
+                ReceiptNo = branch.Code + counter.LastNumber.ToString("D8")
+            };
+            db.Payments.Add(payment);
+            await OutboxAsync("PaymentReceived",
+                new { payment.Id, studentId, branchId, payment.Amount, payment.ReceiptNo });
+
+            await db.SaveChangesAsync();   // counter + payment + outbox — all or nothing
+            await tx.CommitAsync();
+
+            await cache.InvalidateStudentAsync(studentId);
+            await cache.InvalidateCollectionAsync(branchId);
+            logger.LogInformation("Payment {Receipt} {Amount} for {Student}", payment.ReceiptNo, payment.Amount, studentId);
+
+            return new PaymentResponse(payment.Id, studentId, branchId, payment.Amount,
+                payment.ReceivedAt, payment.ReceiptNo, false);
+        }
+        catch (Exception)
+        {
+            try { await tx.RollbackAsync(); } catch { }
+            throw;
+        }
+    }
+
+    // ── reversal: immutable ledger ───────────────────────────────────────────
+    public async Task<ReversalResponse> ReverseAsync(string paymentId, CreateReversalRequest req)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        try
+        {
+            var payment = await db.Payments.FirstOrDefaultAsync(p => p.Id == paymentId)
+                          ?? throw new NotFoundException("Payment not found.");
+            // Serialise with payments on the same student.
+            await db.Enrollments.FromSqlInterpolated(
+                $"SELECT * FROM \"Enrollments\" WHERE \"Id\" = {payment.EnrollmentId} FOR UPDATE").FirstAsync();
+
+            if (await db.Reversals.AnyAsync(r => r.PaymentId == paymentId))
+            { await tx.RollbackAsync(); throw new ConflictException("ALREADY_REVERSED", "This payment was already reversed."); }
+
+            var r = new Reversal
+            {
+                Id = NewId("rv_"), PaymentId = paymentId,
+                Reason = req.Reason.Trim(), ReversedAt = DateTime.UtcNow
+            };
+            db.Reversals.Add(r);
+            payment.IsReversed = true;
+            await OutboxAsync("PaymentReversed",
+                new { r.Id, paymentId, payment.BranchId, payment.Amount, r.ReversedAt });
+
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+
+            await cache.InvalidateStudentAsync(payment.EnrollmentId);
+            await cache.InvalidateCollectionAsync(payment.BranchId);
+            return new ReversalResponse(r.Id, r.PaymentId, r.Reason, r.ReversedAt);
+        }
+        catch (Exception)
+        {
+            try { await tx.RollbackAsync(); } catch { }
+            throw;
+        }
+    }
+
+    // ── daily collection (Asia/Dhaka day, reports never rewritten) ───────────
+    public async Task<CollectionResponse> GetCollectionAsync(string branchId, string date)
+    {
+        var cached = await cache.GetCollectionAsync(branchId, date);
+        if (cached is not null) return cached;
+
+        var start = DhakaDayStartUtc(date);
+        var end = start.AddDays(1);
+        var payments = await db.Payments.AsNoTracking().Include(p => p.Enrollment)
+            .Where(p => p.BranchId == branchId && p.ReceivedAt >= start && p.ReceivedAt < end)
+            .OrderBy(p => p.ReceivedAt).ToListAsync();
+        var ids = payments.Select(p => p.Id).ToList();
+        var reversals = ids.Count == 0 ? [] : await db.Reversals.AsNoTracking()
+            .Include(r => r.Payment).ThenInclude(p => p.Enrollment)
+            .Where(r => ids.Contains(r.PaymentId) && r.ReversedAt >= start && r.ReversedAt < end)
+            .ToListAsync();
+
+        var resp = new CollectionResponse(
+            branchId, date, "Asia/Dhaka (UTC+6)",
+            payments.Sum(p => p.Amount), reversals.Sum(r => r.Payment.Amount),
+            payments.Sum(p => p.Amount) - reversals.Sum(r => r.Payment.Amount),
+            payments.Select(p => new CollectionPaymentRow(p.ReceiptNo,
+                p.Enrollment?.StudentName ?? "", p.Amount, p.ReceivedAt)).ToList(),
+            reversals.Select(r => new CollectionReversalRow(r.Payment.ReceiptNo,
+                r.Payment.Enrollment?.StudentName ?? "", r.Payment.Amount, r.ReversedAt, r.Reason)).ToList());
+        await cache.SetCollectionAsync(branchId, date, resp);
+        return resp;
+    }
+
+    // ── bonus: branch due by program ─────────────────────────────────────────
+    public async Task<BranchDueResponse> GetBranchDueAsync(string branchId)
+    {
+        var branch = await db.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == branchId)
+                     ?? throw new NotFoundException("Branch not found.");
+        var students = await db.Enrollments.AsNoTracking().Include(e => e.TrainingProgram)
+            .Where(e => e.BranchId == branchId).ToListAsync();
+        var paidMap = await db.Payments.AsNoTracking()
+            .Where(p => !p.IsReversed && p.EnrollmentId != null)
+            .GroupBy(p => p.EnrollmentId)
+            .Select(g => new { g.Key, Paid = g.Sum(p => p.Amount) })
+            .ToDictionaryAsync(x => x.Key, x => x.Paid);
+
+        var groups = students.GroupBy(e => e.TrainingProgram).Select(g => new ProgramDueRow(
+            g.Key?.Id ?? "", g.Key?.Name ?? "",
+            g.Sum(e => e.TotalPayable - paidMap.GetValueOrDefault(e.Id)), g.Count())).ToList();
+        return new BranchDueResponse(branchId, branch.Name, groups.Sum(g => g.Due), groups);
+    }
+}
+
+public static class DomainErrors
+{
+    public static void Throw(string code, string message) => throw new LedgerException(code, message);
+}
+
+public class LedgerException(string code, string message) : Exception(message)
+{
+    public string Code { get; } = code;
+    public virtual int Status => 400;
+}
+
+public sealed class NotFoundException(string message) : LedgerException("NOT_FOUND", message)
+{
+    public override int Status => 404;
+}
+
+public sealed class ValidationException(string message) : LedgerException("INVALID_INPUT", message);
+
+public sealed class ConflictException(string code, string message) : LedgerException(code, message)
+{
+    public override int Status => 409;
+}
+
+/// <summary>Brief 1.5: paying more than due is 422, not 409.</summary>
+public sealed class OverpaymentException(string message) : LedgerException("OVERPAYMENT", message)
+{
+    public override int Status => 422;
+}
