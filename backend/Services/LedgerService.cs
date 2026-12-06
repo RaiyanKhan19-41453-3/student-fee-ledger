@@ -320,6 +320,10 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     // ── reversal: immutable ledger ───────────────────────────────────────────
     public async Task<ReversalResponse> ReverseAsync(string paymentId, CreateReversalRequest req)
     {
+        // The DTO checks the raw length; "  a  " must not slip through as 5 chars.
+        var reason = req.Reason.Trim();
+        if (reason.Length < 2) throw new ValidationException("Reversal reason is required.");
+
         await using var tx = await db.Database.BeginTransactionAsync();
         try
         {
@@ -335,7 +339,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             var r = new Reversal
             {
                 Id = NewId("rv_"), PaymentId = paymentId,
-                Reason = req.Reason.Trim(), ReversedAt = DateTime.UtcNow
+                Reason = reason, ReversedAt = DateTime.UtcNow
             };
             db.Reversals.Add(r);
             // The Payment row is NEVER touched — not even a flag. Its reversal
@@ -348,7 +352,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
 
             await cache.InvalidateStudentAsync(payment.EnrollmentId);
             await cache.InvalidateCollectionAsync(payment.BranchId);
-            return new ReversalResponse(r.Id, r.PaymentId, r.Reason, r.ReversedAt);
+            return new ReversalResponse(r.Id, r.PaymentId, reason, r.ReversedAt);
         }
         catch (Exception)
         {

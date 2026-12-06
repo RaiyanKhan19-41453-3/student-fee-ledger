@@ -1,7 +1,7 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 COPY . .
 ARG VITE_API_URL=http://localhost:8080
 ENV VITE_API_URL=$VITE_API_URL
@@ -11,7 +11,7 @@ FROM node:22-alpine
 RUN addgroup -S appuser && adduser -S -G appuser appuser
 WORKDIR /app
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 COPY --from=build --chown=appuser:appuser /app/dist ./dist
 COPY --chown=appuser:appuser vite.config.js ./
 RUN chown -R appuser:appuser /app && chmod -R u+w /app

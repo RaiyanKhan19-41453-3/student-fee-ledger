@@ -49,6 +49,10 @@ All decisions were checked against the visual PDF and verified by running the ap
 | **Review feedback:** many decisions (months/installments, search semantics, mobile uniqueness, cross-branch reversal, cashier identity, enrollment corrections, idempotency, course-wise discount) existed only in code or in the author's head, not in DECISIONS.md. | All ten are now documented explicitly; the backdating bound was enforced in code, search became case-insensitive, and course-wise discount was added as a tested display-only allocation. |
 | **Sixth round:** review asked for the missing `EnrollmentCourses.CourseId` FK and a real Students table. | Added both. The first generated migration would have dropped the name/mobile columns before backfilling; it was rewritten to create Students, copy data, backfill, then drop. Verified on populated data (105 enrollments → 104 students, 0 orphans) and on a fresh DB. |
 | **Sixth round:** concurrent admissions of the same mobile could collide on the new unique index. | The losing request retries once and reuses the winner's Student row; 10 parallel admissions → 1 Student, 10 Enrollments, all 201. |
+| **Eighth pass:** `DATABASE_URL` was ignored whenever appsettings had a connection string, and Npgsql cannot parse a `postgres://` URI. | Reproduced live: a backend with only `DATABASE_URL` tried `localhost:5432` and failed. Added a resolver + unit tests; re-ran and it was healthy with real data. |
+| **Eighth pass:** a Redis outage made every cache read wait for a timeout, and the app never recovered after a Redis restart. | Skip operations while disconnected, keep the multiplexer with `AbortOnConnectFail=false`; suite back to ~16s. |
+| **Eighth pass:** model-validation 400s used a different JSON shape from all other errors. | Normalized to `{ error, message }`. |
+| **Eighth pass:** a reversal reason like `"  a  "` passed the DTO's length check. | Trimmed and re-validated in the service. |
 | **Seventh audit:** the lower bound added to `receivedAt` in round six rejected legitimate entries (minute-precision times just before enrollment, payments taken before admission was recorded). | Re-read the brief (only the future is forbidden) and removed the bound; policy documented instead of enforced. |
 
 ## Verification performed
@@ -56,12 +60,13 @@ All decisions were checked against the visual PDF and verified by running the ap
 - Read all 4 PDF pages as rendered images to confirm the rules (text extraction was cross-checked).
 - `docker compose up --build` and a full browser walkthrough: setup → admission → payment → reversal → collection report.
 - UI bug found in walkthrough: student detail initially showed wrong paid/due (fixed before final).
-- Backend: 23/23 tests (17 integration + 6 mocked unit cases), 9/9 frontend unit tests, frontend build, API error codes (400/404/409/422) verified live.
+- Backend: 27/27 tests (17 integration + 10 unit cases), 9/9 frontend unit tests, frontend build, API error codes (400/404/409/422) verified live.
 - Third audit: a 53-check edge-case probe (validation, receipts, concurrency-adjacent paths, cross-day reports, 404/409/422) passed completely, plus a fresh `docker compose down -v && up --build` and a browser re-test of branch creation, admission preview, reversal reason and double-click.
 - Fourth audit: race probes (12 parallel duplicate requests), cached-vs-DB timestamp comparison, duplicate course names, CI restore review, and a full re-run on a fresh database: 53/53 probe checks, 20/20 backend tests, 4/4 frontend tests and the load test (100 created, 900 × 422, 0 errors, no gaps/duplicates).
 - Fifth audit: PostgreSQL lock-semantics review of the outbox, live whitespace-validation probes, browser check of the collection reversal table, and 20/20 backend + 4/4 frontend tests re-run after the changes.
 - Sixth round: Students table + CourseId FK; migration exercised on a populated database and a fresh one; 24/24 backend tests (including 10 parallel same-mobile admissions) and the load test re-run.
 - Seventh audit: ran the hand-written `Down` migration with real data (Down restored name/mobile and dropped Students; Up rebuilt and relinked it), re-probed the backdating policy, and re-ran 23/23 backend tests and the edge probe.
+- Eighth pass: connection-string resolver verified with a `DATABASE_URL`-only container; Redis degradation measured by test duration; a fresh-volume run gave 47/47 probe checks, 27/27 backend tests, 9/9 frontend tests and a clean load test.
 - Load test: 1,000 payments → 100 created, 900 × 422, no gaps/duplicates in receipt numbers.
 - Second audit of every PDF rule line-by-line, including the cross-day reversal rule and "payment cannot be changed".
 

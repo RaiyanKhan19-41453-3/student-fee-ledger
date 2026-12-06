@@ -6,9 +6,7 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://*:8080");
 
-var conn = builder.Configuration.GetConnectionString("DefaultConnection")
-           ?? Environment.GetEnvironmentVariable("DATABASE_URL")
-           ?? throw new InvalidOperationException("Database connection string is not configured.");
+var conn = ConnectionStringResolver.Resolve(builder.Configuration);
 builder.Services.AddDbContext<LedgerDbContext>(o => o.UseNpgsql(conn));
 
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader()));
@@ -18,6 +16,17 @@ builder.Services.AddSingleton<ICacheService, CacheService>();
 builder.Services.AddScoped<ILedgerService, LedgerService>();
 builder.Services.AddHostedService<OutboxWorker>();
 builder.Services.AddControllers();
+builder.Services.Configure<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>(o =>
+{
+    // One error shape for the whole API: { error, message }.
+    o.InvalidModelStateResponseFactory = ctx =>
+    {
+        var first = ctx.ModelState.Values.SelectMany(v => v.Errors)
+            .Select(e => e.ErrorMessage).FirstOrDefault(m => !string.IsNullOrWhiteSpace(m));
+        return new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(
+            new { error = "VALIDATION", message = first ?? "Invalid input." });
+    };
+});
 builder.Services.AddOpenApi();
 
 var app = builder.Build();

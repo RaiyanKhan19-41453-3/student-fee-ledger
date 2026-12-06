@@ -38,7 +38,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal. A background `OutboxWorker` drains them with retry/backoff semantics. In production this worker publishes to **RabbitMQ/Kafka**; the interface is already shaped for it. This gives at-least-once domain events without a distributed transaction.
 18. **Microservices/cloud-native:** the code is already split into Controller → Service → Repository with interfaces and DI, so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. (Layering: Controller → Service → EF Core DbContext; DbSets are the repositories and the DbContext is the unit of work.) Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
-20. **CI/CD:** GitHub Actions runs backend build + 23 backend tests (17 real-Postgres integration + 6 mocked unit cases) and 9 frontend unit tests (Dhaka time + discount allocation) + build on every push/PR.
+20. **CI/CD:** GitHub Actions runs backend build + 27 backend tests (17 real-Postgres integration + 10 unit cases) and 9 frontend unit tests (Dhaka time + discount allocation) + build on every push/PR.
 
 ## Bonuses delivered
 
@@ -64,7 +64,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 34. **Redis connection is a singleton.** `ConnectionMultiplexer` is thread-safe; registering the cache service as scoped reconnected to Redis on every request.
 35. **UI fixes found by real browser testing:** the Setup branch form now posts the field names the API expects; the admission preview is actually rendered after Save; a reversal reason is required before the Reverse button enables; a stale localStorage branch is replaced by a real one after a DB reset.
 36. **Date parsing is culture-invariant** on both the controller and the service.
-37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 23 backend tests, 9 frontend tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
+37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 27 backend tests, 9 frontend tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
 
 ## Fourth audit (another actual re-check)
 
@@ -100,6 +100,14 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 58. **Backfill migration:** existing enrollments were grouped by mobile (newest name kept) into Students, then `StudentId` was backfilled, set NOT NULL, and the old columns dropped. Verified on real data: 105 enrollments → 104 Students, 0 orphans; also verified on a fresh database.
 59. **`EnrollmentCourses.CourseId` now has a FK to `Courses`** (`ON DELETE RESTRICT`), closing the one referential-integrity gap (0 orphans existed).
 60. **Concurrent admissions of the same mobile** race on the unique index; the loser retries once, reuses the winner's Student row, and succeeds. Verified with 10 parallel admissions: 1 Student, 10 Enrollments, all 201.
+
+## Eighth pass (self-driven, no prompt needed)
+
+61. **Connection configuration precedence:** `ConnectionStrings__DefaultConnection` (env) → `DATABASE_URL` → `appsettings.json`. `DATABASE_URL` may be a key-value string or a `postgres://`/`postgresql://` URI (converted to Npgsql, URL options such as `sslmode` preserved). Before this, `DATABASE_URL` was silently ignored whenever appsettings had a connection string, and a URI was not valid for Npgsql at all. Verified by running the backend with *only* `DATABASE_URL` and reading real rows.
+62. **Redis resilience:** `REDIS_URL` is accepted as a fallback to `Redis:ConnectionString`. `AbortOnConnectFail = false` lets the multiplexer recover after a Redis restart, while operations are skipped whenever `IsConnected` is false so an outage costs no per-request timeout. Short connect/async timeouts keep degradation fast.
+63. **One error shape for the whole API:** model-validation failures now return `{ error: "VALIDATION", message: "<first real message>" }` like every other error, instead of ASP.NET's separate `ProblemDetails`.
+64. **Reversal reason is trimmed and re-validated** (min 2 chars) after trimming, so `"  a  "` cannot be stored as a one-character reason.
+65. **`VITE_API_URL` is a build-time variable** (Vite inlines it). Docker Compose now defaults it to the configured `BACKEND_PORT`, so changing the backend port keeps the frontend consistent.
 
 ## What would change in production
 

@@ -51,8 +51,8 @@ reversal only (409 on second); collection day = Asia/Dhaka (UTC+6) regardless of
 
 ## Tests
 
-23 backend tests — 17 xUnit integration tests against a real PostgreSQL plus 6 mocked unit cases
-(Moq + in-memory DbContext, no server needed). Integration coverage: discount rounding, fee snapshot immutability,
+27 backend tests — 17 xUnit integration tests against a real PostgreSQL plus 10 unit cases
+(mocked cache/logger with Moq, in-memory DbContext, connection-string parsing). Integration coverage: discount rounding, fee snapshot immutability,
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
 **cross-day reversal reporting at the original branch**, **byte-for-byte payment immutability**, and
@@ -74,7 +74,7 @@ It creates a branch, a program, 100 students, then fires **1,000 full-due paymen
 
 ```json
 {
-  "branchCode": "71",
+  "branchCode": "72",
   "students": 100,
   "paymentsAttempted": 1000,
   "created": 100,
@@ -85,7 +85,7 @@ It creates a branch, a program, 100 students, then fires **1,000 full-due paymen
   "lastReceipt": 100,
   "gaps": 0,
   "duplicates": 0,
-  "wallSeconds": "2.7"
+  "wallSeconds": "3.3"
 }
 ```
 
@@ -102,7 +102,7 @@ backend/
   Models/       Student, Branch, Counter, TrainingProgram, Course, Enrollment, Payment, Reversal, OutboxEvent
   Dtos/         request/response records
   Middleware/   ExceptionHandlingMiddleware
-  tests/        17 integration + 6 mocked unit cases
+  tests/        17 integration + 10 unit cases
 frontend/       React 18 + Mantine pages
 loadtest/       load test script
 DECISIONS.md    assumptions, trade-offs, production changes

@@ -32,8 +32,18 @@ public sealed class CacheService : ICacheService
         _logger = logger;
         try
         {
-            var url = config["Redis:ConnectionString"] ?? "localhost:6379";
-            _redis = ConnectionMultiplexer.Connect(url);
+            var url = config["Redis:ConnectionString"]
+                      ?? Environment.GetEnvironmentVariable("REDIS_URL")
+                      ?? "localhost:6379";
+            var options = ConfigurationOptions.Parse(url);
+            // Do not die (or stay dead) when Redis is briefly unavailable:
+            // the multiplexer reconnects on its own, and callers degrade to DB.
+            options.AbortOnConnectFail = false;
+            // Short timeouts: a missing Redis must degrade quickly, not stall requests.
+            options.ConnectTimeout = 500;
+            options.ConnectRetry = 1;
+            options.AsyncTimeout = 500;
+            _redis = ConnectionMultiplexer.Connect(options);
         }
         catch (Exception ex)
         {
@@ -44,12 +54,16 @@ public sealed class CacheService : ICacheService
 
     IDatabase? Db => _redis?.GetDatabase();
 
+    // Skip work while disconnected (fast degradation), but keep the multiplexer:
+    // it reconnects by itself and IsConnected becomes true again.
+    bool Available => _redis is { IsConnected: true };
+
     async Task<T?> GetAsync<T>(string key)
     {
-        if (Db is null) return default;
+        if (!Available) return default;
         try
         {
-            var v = await Db.StringGetAsync(key);
+            var v = await Db!.StringGetAsync(key);
             return v.IsNull ? default : JsonSerializer.Deserialize<T>(v.ToString()!, Json);
         }
         catch (Exception ex) { _logger.LogDebug(ex, "cache read failed {Key}", key); return default; }
@@ -57,8 +71,8 @@ public sealed class CacheService : ICacheService
 
     async Task SetAsync<T>(string key, T value, TimeSpan ttl)
     {
-        if (Db is null) return;
-        try { await Db.StringSetAsync(key, JsonSerializer.Serialize(value, Json), ttl); }
+        if (!Available) return;
+        try { await Db!.StringSetAsync(key, JsonSerializer.Serialize(value, Json), ttl); }
         catch (Exception ex) { _logger.LogDebug(ex, "cache write failed {Key}", key); }
     }
 

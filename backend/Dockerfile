@@ -6,7 +6,11 @@ COPY . .
 RUN dotnet publish -c Release -o /app --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
-RUN groupadd -r appuser && useradd -r -g appuser -m appuser && mkdir -p /app && chown -R appuser:appuser /app
+# Npgsql probes GSSAPI; without this the runtime logs a scary (harmless) loader error.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libgssapi-krb5-2 \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd -r appuser && useradd -r -g appuser -m appuser && mkdir -p /app && chown -R appuser:appuser /app
 WORKDIR /app
 COPY --from=build --chown=appuser:appuser /app .
 EXPOSE 8080

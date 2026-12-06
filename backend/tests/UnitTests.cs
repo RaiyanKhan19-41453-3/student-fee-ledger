@@ -9,6 +9,40 @@ using Xunit;
 
 namespace Ledger.Tests;
 
+public class ConnectionStringUnitTests
+{
+    [Fact]
+    public void KeyValueConnectionStringPassesThroughUnchanged()
+    {
+        const string kv = "Host=db;Port=5432;Database=ledger;Username=postgres;Password=secret";
+        Assert.Equal(kv, Ledger.Data.ConnectionStringResolver.Normalize(kv));
+    }
+
+    [Theory]
+    [InlineData("postgres://user:pass@localhost:5433/mydb")]
+    [InlineData("postgresql://user:pass@localhost:5433/mydb")]
+    public void PostgresUriIsConvertedForNpgsql(string url)
+    {
+        var parsed = new Npgsql.NpgsqlConnectionStringBuilder(
+            Ledger.Data.ConnectionStringResolver.Normalize(url));
+        Assert.Equal("localhost", parsed.Host);
+        Assert.Equal(5433, parsed.Port);
+        Assert.Equal("mydb", parsed.Database);
+        Assert.Equal("user", parsed.Username);
+        Assert.Equal("pass", parsed.Password);
+    }
+
+    [Fact]
+    public void PostgresUriPreservesSslModeAndEncodedPassword()
+    {
+        var parsed = new Npgsql.NpgsqlConnectionStringBuilder(
+            Ledger.Data.ConnectionStringResolver.Normalize("postgres://u:p%40ss@db.example.com:5432/app?sslmode=require"));
+        Assert.Equal("db.example.com", parsed.Host);
+        Assert.Equal("p@ss", parsed.Password);
+        Assert.Equal(Npgsql.SslMode.Require, parsed.SslMode);
+    }
+}
+
 /// <summary>
 /// Pure unit tests: no server, no PostgreSQL. ICacheService and ILogger are mocked,
 /// and an in-memory DbContext isolates the domain logic — the "unit testing with
