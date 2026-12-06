@@ -11,13 +11,20 @@ public sealed class OutboxWorker(IServiceScopeFactory scopes, ILogger<OutboxWork
     {
         while (!ct.IsCancellationRequested)
         {
-            await Task.Delay(TimeSpan.FromSeconds(2), ct);
+            try { await Task.Delay(TimeSpan.FromSeconds(2), ct); }
+            catch (OperationCanceledException) { break; }
+
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
-                // SKIP LOCKED: with multiple app instances, each worker claims a
-                // disjoint batch. Without it, two instances would dispatch the same event.
+
+                // The transaction is essential: in autocommit mode a SELECT ... FOR UPDATE
+                // releases its locks as soon as the statement ends, so SKIP LOCKED would
+                // protect nothing. Inside one transaction the claimed rows stay locked
+                // until commit, and a second app instance skips them instead of
+                // dispatching the same event twice.
+                await using var tx = await db.Database.BeginTransactionAsync(ct);
                 var pending = await db.Outbox.FromSqlRaw(
                     "SELECT * FROM \"Outbox\" WHERE \"Published\" = false AND \"Attempts\" < 5 " +
                     "ORDER BY \"CreatedAt\" FOR UPDATE SKIP LOCKED LIMIT 20").ToListAsync(ct);
@@ -29,7 +36,9 @@ public sealed class OutboxWorker(IServiceScopeFactory scopes, ILogger<OutboxWork
                     logger.LogInformation("Dispatched {Type} {Id}", ev.Type, ev.Id);
                 }
                 if (pending.Count > 0) await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (Exception ex) { logger.LogWarning(ex, "Outbox drain failed"); }
         }
     }

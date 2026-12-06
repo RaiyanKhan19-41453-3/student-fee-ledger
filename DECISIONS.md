@@ -74,6 +74,12 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 41. **Cached report timestamps were checked, not assumed.** Redis round-trips `DateTime` values; a probe compared DB-served and cache-served collection JSON and confirmed `Z`/UTC is preserved, so no converter is needed.
 42. **Docs corrected:** an earlier claim of a separate Repository layer was inaccurate — the layering is Controller → Service → EF Core DbContext (DbSets as repositories, DbContext as unit of work).
 
+## Fifth audit
+
+43. **Outbox claiming needed an explicit transaction.** In PostgreSQL autocommit mode, the row locks taken by `SELECT ... FOR UPDATE SKIP LOCKED` are released as soon as that statement finishes, so two app instances could still claim the same events before either updated them. The worker now wraps claim → mark → save in one transaction, which is what makes the multi-instance claim true. (Reasoned from PostgreSQL lock semantics and verified that events drain normally afterwards.)
+44. **Daily collection UI now lists reversals**, not just the net totals, so a cashier can reconcile the report without calling the API.
+45. **Whitespace-only inputs were re-checked, not assumed:** ASP.NET `[Required]` trims strings, so `"  "` for student name, branch name or reversal reason is already rejected with 400. No change was needed.
+
 ## What would change in production
 
 - Real payment gateway with idempotency keys and a reconciliation job.

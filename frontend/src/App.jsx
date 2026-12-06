@@ -251,6 +251,11 @@ export default function App() {
               <Divider my="sm" />
               <Table><Table.Thead><Table.Tr><Table.Th>Receipt</Table.Th><Table.Th>Student</Table.Th><Table.Th>Amount</Table.Th><Table.Th>Received</Table.Th></Table.Tr></Table.Thead>
                 <Table.Tbody>{collection.payments.map(p => <Table.Tr key={p.receiptNo}><Table.Td>{p.receiptNo}</Table.Td><Table.Td>{p.studentName}</Table.Td><Table.Td>{money(p.amount)}</Table.Td><Table.Td>{bdTime(p.receivedAt)}</Table.Td></Table.Tr>)}</Table.Tbody></Table>
+              {collection.reversals.length > 0 && <>
+                <Divider my="sm" label="Reversed on this day" labelPosition="left" />
+                <Table><Table.Thead><Table.Tr><Table.Th>Receipt</Table.Th><Table.Th>Student</Table.Th><Table.Th>Amount</Table.Th><Table.Th>Reversed</Table.Th><Table.Th>Reason</Table.Th></Table.Tr></Table.Thead>
+                  <Table.Tbody>{collection.reversals.map(r => <Table.Tr key={r.receiptNo}><Table.Td>{r.receiptNo}</Table.Td><Table.Td>{r.studentName}</Table.Td><Table.Td>-{money(r.amount)}</Table.Td><Table.Td>{bdTime(r.reversedAt)}</Table.Td><Table.Td>{r.reason}</Table.Td></Table.Tr>)}</Table.Tbody></Table>
+              </>}
             </Paper>}
             {dueReport && <Paper p="md" withBorder radius="md">
               <Title order={4}>Due by program · total {money(dueReport.totalDue)}</Title>
