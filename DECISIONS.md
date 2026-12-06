@@ -38,12 +38,23 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal. A background `OutboxWorker` drains them with retry/backoff semantics. In production this worker publishes to **RabbitMQ/Kafka**; the interface is already shaped for it. This gives at-least-once domain events without a distributed transaction.
 18. **Microservices/cloud-native:** the code is already split into Controller → Service → Repository with interfaces and DI, so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
-20. **CI/CD:** GitHub Actions runs backend build + 7 tests and frontend build on every push/PR.
+20. **CI/CD:** GitHub Actions runs backend build + 16 backend tests (10 real-Postgres integration + 6 mocked unit cases) and 4 frontend time tests + build on every push/PR.
 
 ## Bonuses delivered
 
 21. **Branch due report** `GET /branches/{id}/dues` — total due split by program.
 22. **Own load test** `loadtest/loadtest.js` — 1,000 concurrent payments; results in README.
+
+## Corrections found in the second audit (important)
+
+23. **Payments are now truly immutable.** The first version had a `Payment.IsReversed` boolean that the reversal flipped. The brief says a payment "মোছা বা বদলানো যাবে না" (cannot be deleted or changed), so even a status flag is a mutation. The column was dropped in migration `DropPaymentIsReversedFlag`. Reversal state is derived *only* from the existence of a `Reversal` row (`NOT EXISTS` in due sums; a `HashSet` of reversed IDs on the details screen). A test snapshots every payment column before/after reversal and asserts equality, and asserts the EF model has no such property.
+24. **Cross-day reversal reporting fixed.** The first collection query looked for reversals of payments *received on that day*. That silently dropped the exact case the brief describes — a payment received yesterday and reversed today. The query now selects reversals by `ReversedAt` day **and** the original payment's `BranchId`, independent of when the payment was received. Yesterday's report stays unchanged; today's shows the negative entry.
+25. **`receivedAt` must carry a timezone.** A bare local DateTime would be interpreted in the *server's* timezone and could land on the wrong Dhaka day. Unspecified-kind values are rejected with a friendly 400; UI sends explicit UTC (`Z`) instants.
+26. **All Dhaka-date UI conversions are explicit.** The collection date defaults to `dhakaToday()` (UTC+6 calendar date, not the browser's UTC date). `datetime-local` input is parsed as Dhaka wall-clock components and converted to UTC — using `new Date(value).toISOString()` would have interpreted it in the cashier's PC timezone. Four Vitest tests cover these conversions.
+27. **Double-click protection uses a ref lock, not just a disabled button.** React state updates are asynchronous; two fast clicks could both pass the `busy` check. `actionLock.current` is set synchronously before the async work starts.
+28. **Validation errors are readable.** ASP.NET model binding returns `{ errors: { field: [msg] } }`; the client now extracts the first message and shows it in the alert instead of a raw "Request failed (400)". An error boundary guarantees no blank page on a render failure.
+29. **Outbox draining is multi-instance safe.** `FOR UPDATE SKIP LOCKED` gives each app instance a disjoint batch, so two workers cannot dispatch the same domain event.
+30. **No arbitrary 500-student cap** on `/students` — the brief says "সব student" (all students).
 
 ## What would change in production
 

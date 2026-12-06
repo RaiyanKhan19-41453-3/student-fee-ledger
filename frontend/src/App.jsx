@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AppShell, Group, Select, Tabs, Title, Text, Paper, Button, TextInput,
   NumberInput, Table, Badge, Alert, Stack, Divider, SimpleGrid, Loader,
 } from '@mantine/core'
 import { IconCash, IconReceipt, IconWallet } from '@tabler/icons-react'
 import { apiFetch, getBranch, setBranch, bdTime, money, friendlyMessage } from './api.js'
+import { dhakaToday, dhakaLocalToUtc } from './time.js'
 
 export default function App() {
   const [branch, setB] = useState(getBranch())
@@ -14,13 +15,15 @@ export default function App() {
   const [search, setSearch] = useState('')
   const [detail, setDetail] = useState(null)
   const [collection, setCollection] = useState(null)
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(dhakaToday())
   const [dueReport, setDueReport] = useState(null)
   const [tab, setTab] = useState('enroll')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [notice, setNotice] = useState('')
   const [form, setForm] = useState({})
+  // A ref lock closes the double-click window that React state updates leave open.
+  const actionLock = useRef(false)
 
   const loadSetup = useCallback(async () => {
     try {
@@ -39,9 +42,12 @@ export default function App() {
   useEffect(() => { loadStudents() }, [loadStudents])
 
   async function run(fn, ok) {
+    if (actionLock.current) return          // rapid second click: ignore it
+    actionLock.current = true
     setBusy(true); setErr(''); setNotice('')
     try { await fn(); if (ok) setNotice(ok) }
-    catch (e) { setErr(friendlyMessage(e)) } finally { setBusy(false) }
+    catch (e) { setErr(friendlyMessage(e)) }
+    finally { actionLock.current = false; setBusy(false) }
   }
 
   async function createBranch() {
@@ -77,7 +83,7 @@ export default function App() {
     await run(async () => {
       await apiFetch(`/students/${detail.enrollment.id}/payments`, {
         method: 'POST', branchId: branch?.id,
-        body: { amount: Number(form.amount), receivedAt: form.receivedAt ? new Date(form.receivedAt).toISOString() : undefined }
+        body: { amount: Number(form.amount), receivedAt: dhakaLocalToUtc(form.receivedAt) }
       })
       setForm({}); setDetail(await apiFetch(`/students/${detail.enrollment.id}`)); await loadStudents()
     }, 'Payment recorded.')
