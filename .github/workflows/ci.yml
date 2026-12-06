@@ -30,7 +30,7 @@ jobs:
       - name: Test
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/ledger
-        run: dotnet test tests/Ledger.Tests.csproj --no-restore
+        run: dotnet test tests/Ledger.Tests.csproj
 
   frontend:
     runs-on: ubuntu-latest

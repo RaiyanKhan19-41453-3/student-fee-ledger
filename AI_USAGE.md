@@ -39,14 +39,19 @@ All decisions were checked against the visual PDF and verified by running the ap
 | **Third audit:** `char.IsDigit` accepted Bengali digits in branch codes, which would break the numeric 10-digit receipt rule. | ASCII-only validation. |
 | **Third audit:** receipt sequence at 100 million would silently produce an 11-digit receipt. | Explicit `RECEIPT_EXHAUSTED` guard. |
 | **Third audit:** `CacheService` was scoped, reconnecting to Redis on every request. | Registered as a singleton (`ConnectionMultiplexer` is thread-safe). |
+| **Fourth audit:** concurrent duplicate branch/program creation returned 500s (pre-check raced the unique index). | 12 parallel requests probed live; unique violation now maps to 409. |
+| **Fourth audit:** duplicate course names in one program returned a 500. | Explicit validation → 400. |
+| **Fourth audit:** CI ran `dotnet test --no-restore` on a test project that was never restored. | Test step now restores. |
+| **Fourth audit:** DECISIONS claimed a Repository layer that does not exist. | Corrected to the actual Controller → Service → DbContext layering. |
 
 ## Verification performed
 
 - Read all 4 PDF pages as rendered images to confirm the rules (text extraction was cross-checked).
 - `docker compose up --build` and a full browser walkthrough: setup → admission → payment → reversal → collection report.
 - UI bug found in walkthrough: student detail initially showed wrong paid/due (fixed before final).
-- Backend: 17/17 tests (11 integration + 6 mocked unit cases), 4/4 frontend time tests, frontend build, API error codes (400/404/409/422) verified live.
+- Backend: 20/20 tests (14 integration + 6 mocked unit cases), 4/4 frontend time tests, frontend build, API error codes (400/404/409/422) verified live.
 - Third audit: a 53-check edge-case probe (validation, receipts, concurrency-adjacent paths, cross-day reports, 404/409/422) passed 53/53, plus a fresh `docker compose down -v && up --build` and a browser re-test of branch creation, admission preview, reversal reason and double-click.
+- Fourth audit: race probes (12 parallel duplicate requests), cached-vs-DB timestamp comparison, duplicate course names, CI restore review, and a full re-run on a fresh database: 53/53 probe checks, 20/20 backend tests, 4/4 frontend tests and the load test (100 created, 900 × 422, 0 errors, no gaps/duplicates).
 - Load test: 1,000 payments → 100 created, 900 × 422, no gaps/duplicates in receipt numbers.
 - Second audit of every PDF rule line-by-line, including the cross-day reversal rule and "payment cannot be changed".
 

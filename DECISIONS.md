@@ -36,9 +36,9 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 ## Event-driven production readiness (from the job description)
 
 17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal. A background `OutboxWorker` drains them with retry/backoff semantics. In production this worker publishes to **RabbitMQ/Kafka**; the interface is already shaped for it. This gives at-least-once domain events without a distributed transaction.
-18. **Microservices/cloud-native:** the code is already split into Controller → Service → Repository with interfaces and DI, so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. Env-var configuration, health check, Docker images and a CI workflow are in place.
+18. **Microservices/cloud-native:** the code is already split into Controller → Service → Repository with interfaces and DI, so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. (Layering: Controller → Service → EF Core DbContext; DbSets are the repositories and the DbContext is the unit of work.) Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
-20. **CI/CD:** GitHub Actions runs backend build + 17 backend tests (11 real-Postgres integration + 6 mocked unit cases) and 4 frontend time tests + build on every push/PR.
+20. **CI/CD:** GitHub Actions runs backend build + 20 backend tests (14 real-Postgres integration + 6 mocked unit cases) and 4 frontend time tests + build on every push/PR.
 
 ## Bonuses delivered
 
@@ -64,7 +64,15 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 34. **Redis connection is a singleton.** `ConnectionMultiplexer` is thread-safe; registering the cache service as scoped reconnected to Redis on every request.
 35. **UI fixes found by real browser testing:** the Setup branch form now posts the field names the API expects; the admission preview is actually rendered after Save; a reversal reason is required before the Reverse button enables; a stale localStorage branch is replaced by a real one after a DB reset.
 36. **Date parsing is culture-invariant** on both the controller and the service.
-37. **Verification method:** a 53-check edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 17 backend tests, 4 frontend tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
+37. **Verification method:** a 53-check edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 20 backend tests, 4 frontend tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
+
+## Fourth audit (another actual re-check)
+
+38. **Concurrent duplicate setup requests no longer leak 500s.** Two simultaneous `POST /branches` (or `/programs`) with the same code/name could both pass the `AnyAsync` pre-check and then hit the unique index. The unique index remains the real guard; its `23505` violation is translated to the same `409` as the pre-check. Verified with 12 parallel identical requests: 1 × 201, 11 × 409, 0 × 500.
+39. **Duplicate course names inside one program return 400** instead of a 500 from the `(ProgramId, Name)` unique index.
+40. **CI restore fixed.** The workflow restored only the main project, then ran `dotnet test tests/... --no-restore`, which cannot work for an unrestored test project. The test step now restores.
+41. **Cached report timestamps were checked, not assumed.** Redis round-trips `DateTime` values; a probe compared DB-served and cache-served collection JSON and confirmed `Z`/UTC is preserved, so no converter is needed.
+42. **Docs corrected:** an earlier claim of a separate Repository layer was inaccurate — the layering is Controller → Service → EF Core DbContext (DbSets as repositories, DbContext as unit of work).
 
 ## What would change in production
 

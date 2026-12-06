@@ -366,6 +366,48 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         Assert.Equal(1600, row.Due);
     }
 
+    [Fact]
+    public async Task DuplicateCourseNamesInOneProgram_RejectedAs400()
+    {
+        using var c = Client();
+        var r = await c.PostAsJsonAsync("/programs", new
+        {
+            name = "Dup " + Guid.NewGuid().ToString("N")[..8],
+            courses = new[] { new { name = "Same", feeAmount = 100 }, new { name = "same", feeAmount = 200 } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task ConcurrentDuplicateBranchCodes_NeverReturn500()
+    {
+        using var c = Client();
+        var code = NextCode();
+        var clients = Enumerable.Range(0, 12).Select(_ => Client()).ToArray();
+        var results = await Task.WhenAll(clients.Select(x =>
+            x.PostAsJsonAsync("/branches", new { code, name = "Race " + Guid.NewGuid().ToString("N")[..6] })));
+
+        Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.Created));
+        Assert.All(results, r => Assert.True(
+            r.StatusCode is HttpStatusCode.Created or HttpStatusCode.Conflict,
+            "unexpected " + r.StatusCode));
+    }
+
+    [Fact]
+    public async Task ConcurrentDuplicateProgramNames_NeverReturn500()
+    {
+        using var c = Client();
+        var name = "Race Program " + Guid.NewGuid().ToString("N")[..8];
+        var clients = Enumerable.Range(0, 12).Select(_ => Client()).ToArray();
+        var results = await Task.WhenAll(clients.Select(x =>
+            x.PostAsJsonAsync("/programs", new { name, courses = new[] { new { name = "Only", feeAmount = 100 } } })));
+
+        Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.Created));
+        Assert.All(results, r => Assert.True(
+            r.StatusCode is HttpStatusCode.Created or HttpStatusCode.Conflict,
+            "unexpected " + r.StatusCode));
+    }
+
     // DTOs
     record BranchResp(string Id, string Code, string Name);
     record CourseResp(string Id, string Name, long FeeAmount);

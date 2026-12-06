@@ -35,6 +35,11 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     }
     static long RoundHalfUp(decimal value) => (long)decimal.Round(value, 0, MidpointRounding.AwayFromZero);
 
+    // A concurrent duplicate slips past the AnyAsync pre-check; the unique index
+    // is the real guard, so translate its 23505 into the same 409.
+    static bool IsUniqueViolation(DbUpdateException ex) =>
+        ex.InnerException is Npgsql.PostgresException { SqlState: "23505" };
+
     static EnrollmentResponse ToResponse(Enrollment e, long? paidOverride = null)
     {
         // Payment rows are immutable; whether a payment counts is decided by the Reversal table only.
@@ -69,7 +74,9 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         var b = new Branch { Id = NewId("b_"), Code = req.Code, Name = req.Name.Trim() };
         db.Branches.Add(b);
         db.Counters.Add(new BranchReceiptCounter { BranchId = b.Id, LastNumber = 0 });
-        await db.SaveChangesAsync();
+        try { await db.SaveChangesAsync(); }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        { throw new ConflictException("DUPLICATE_CODE", "A branch with this code already exists."); }
         await cache.InvalidateSetupAsync();
         return new BranchResponse(b.Id, b.Code, b.Name);
     }
@@ -88,11 +95,16 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     {
         if (await db.Programs.AnyAsync(p => p.Name == req.Name.Trim()))
             throw new ConflictException("DUPLICATE_PROGRAM", "A program with this name already exists.");
+        var courseNames = req.Courses.Select(c => c.Name.Trim()).ToList();
+        if (courseNames.Count != courseNames.Distinct(StringComparer.OrdinalIgnoreCase).Count())
+            throw new ValidationException("Course names must be unique within a program.");
         var p = new TrainingProgram { Id = NewId("pr_"), Name = req.Name.Trim() };
         foreach (var c in req.Courses)
             p.Courses.Add(new Course { Id = NewId("co_"), Name = c.Name.Trim(), FeeAmount = c.FeeAmount });
         db.Programs.Add(p);
-        await db.SaveChangesAsync();
+        try { await db.SaveChangesAsync(); }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        { throw new ConflictException("DUPLICATE_PROGRAM", "A program with this name already exists."); }
         await cache.InvalidateSetupAsync();
         return new ProgramResponse(p.Id, p.Name,
             p.Courses.Select(c => new CourseResponse(c.Id, c.Name, c.FeeAmount, c.UpdatedAt)).ToList());

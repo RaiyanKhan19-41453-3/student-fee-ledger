@@ -190,7 +190,7 @@ export default function App() {
                     <Table.Td>{s.studentName}</Table.Td><Table.Td>{s.mobile}</Table.Td><Table.Td>{s.programName}</Table.Td>
                     <Table.Td>{money(s.totalPayable)}</Table.Td><Table.Td>{money(s.totalPaid)}</Table.Td>
                     <Table.Td><Badge color={s.due > 0 ? 'orange' : 'green'}>{money(s.due)}</Badge></Table.Td>
-                    <Table.Td><Button size="xs" variant="light" onClick={() => { openStudent(s.id); setTab('detail') }}>Details</Button></Table.Td>
+                    <Table.Td><Button size="xs" variant="light" onClick={async () => { await openStudent(s.id); setTab('detail') }}>Details</Button></Table.Td>
                   </Table.Tr>
                 ))}</Table.Tbody>
               </Table>
