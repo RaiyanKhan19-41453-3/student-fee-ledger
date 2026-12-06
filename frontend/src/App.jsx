@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AppShell, Group, Select, Tabs, Title, Text, Paper, Button, TextInput,
-  NumberInput, Table, Badge, Alert, Stack, Divider, SimpleGrid, Loader,
+  NumberInput, Table, Badge, Alert, Divider, SimpleGrid,
 } from '@mantine/core'
-import { IconCash, IconReceipt, IconWallet } from '@tabler/icons-react'
+import { IconCash, IconWallet } from '@tabler/icons-react'
 import { apiFetch, getBranch, setBranch, bdTime, money, friendlyMessage } from './api.js'
 import { dhakaToday, dhakaLocalToUtc } from './time.js'
 import { allocateDiscount } from './money.js'
