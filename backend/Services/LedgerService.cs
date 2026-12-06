@@ -180,7 +180,13 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     {
         var q = db.Enrollments.AsNoTracking().Include(e => e.TrainingProgram).AsQueryable();
         if (!string.IsNullOrWhiteSpace(search))
-            q = q.Where(e => e.StudentName.Contains(search) || e.Mobile.Contains(search));
+        {
+            // Case-insensitive substring match on name OR mobile (partial phone
+            // numbers work). ILIKE is PostgreSQL-specific, which is our database.
+            var term = search.Trim();
+            q = q.Where(e => EF.Functions.ILike(e.StudentName, $"%{term}%")
+                          || EF.Functions.ILike(e.Mobile, $"%{term}%"));
+        }
         var rows = await q.OrderByDescending(e => e.CreatedAt).ToListAsync();   // ALL students, no arbitrary cap
         var paidMap = await db.Payments.AsNoTracking()
             .Where(p => p.EnrollmentId != null && !db.Reversals.Any(r => r.PaymentId == p.Id))
@@ -232,6 +238,10 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             var receivedAt = req.ReceivedAt?.ToUniversalTime() ?? DateTime.UtcNow;
             if (receivedAt > DateTime.UtcNow)
             { await tx.RollbackAsync(); throw new ValidationException("receivedAt cannot be in the future."); }
+            // Backdating is allowed (a cashier may enter a payment taken earlier),
+            // but money cannot be received before the student was enrolled.
+            if (receivedAt < locked.CreatedAt)
+            { await tx.RollbackAsync(); throw new ValidationException("receivedAt cannot be before the student's enrollment."); }
 
             // A payment counts toward due only if no Reversal row exists for it.
             var paid = await db.Payments

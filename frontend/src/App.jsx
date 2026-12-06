@@ -6,6 +6,7 @@ import {
 import { IconCash, IconReceipt, IconWallet } from '@tabler/icons-react'
 import { apiFetch, getBranch, setBranch, bdTime, money, friendlyMessage } from './api.js'
 import { dhakaToday, dhakaLocalToUtc } from './time.js'
+import { allocateDiscount } from './money.js'
 
 export default function App() {
   const [branch, setB] = useState(getBranch())
@@ -165,16 +166,26 @@ export default function App() {
               </>}
               <Button mt="md" loading={busy} disabled={!branch || !form.programId || !(form.courseIds || []).length} onClick={enroll}>Save admission</Button>
             </Paper>
-            {detail?.enrollment && <Paper p="md" withBorder radius="md">
-              <Title order={5}>Preview — {detail.enrollment.studentName}</Title>
-              <Table mt="sm">
-                <Table.Thead><Table.Tr><Table.Th>Course</Table.Th><Table.Th>Fee (snapshot)</Table.Th></Table.Tr></Table.Thead>
-                <Table.Tbody>{detail.enrollment.courses.map(c =>
-                  <Table.Tr key={c.courseId}><Table.Td>{c.courseName}</Table.Td><Table.Td>{money(c.feeAmount)}</Table.Td></Table.Tr>)}</Table.Tbody>
-              </Table>
-              <Text mt="sm">Total fee {money(detail.enrollment.totalFee)} · Discount {detail.enrollment.discountPercent}% = {money(detail.enrollment.discountAmount)}</Text>
-              <Title order={4} mt="sm">Payable {money(detail.enrollment.totalPayable)}</Title>
-            </Paper>}
+            {detail?.enrollment && (() => {
+              const e = detail.enrollment
+              // Display-only split of the ONE rounded total discount; the stored
+              // totals below remain authoritative and always match.
+              const shares = allocateDiscount(e.courses.map(c => c.feeAmount), e.discountAmount)
+              return <Paper p="md" withBorder radius="md">
+                <Title order={5}>Preview — {e.studentName}</Title>
+                <Table mt="sm">
+                  <Table.Thead><Table.Tr><Table.Th>Course</Table.Th><Table.Th>Fee (snapshot)</Table.Th><Table.Th>Discount</Table.Th><Table.Th>Payable</Table.Th></Table.Tr></Table.Thead>
+                  <Table.Tbody>{e.courses.map((c, i) =>
+                    <Table.Tr key={c.courseId}><Table.Td>{c.courseName}</Table.Td><Table.Td>{money(c.feeAmount)}</Table.Td>
+                      <Table.Td>-{money(shares[i])}</Table.Td><Table.Td>{money(c.feeAmount - shares[i])}</Table.Td></Table.Tr>)}
+                    <Table.Tr><Table.Td fw={700}>Total</Table.Td><Table.Td fw={700}>{money(e.totalFee)}</Table.Td>
+                      <Table.Td fw={700}>-{money(e.discountAmount)}</Table.Td><Table.Td fw={700}>{money(e.totalPayable)}</Table.Td></Table.Tr>
+                  </Table.Tbody>
+                </Table>
+                <Text mt="sm">Discount {e.discountPercent}% · rounded once on the total (half-up), then split for display only.</Text>
+                <Title order={4} mt="sm">Payable {money(e.totalPayable)}</Title>
+              </Paper>
+            })()}
           </Tabs.Panel>
 
           <Tabs.Panel value="students" pt="md">

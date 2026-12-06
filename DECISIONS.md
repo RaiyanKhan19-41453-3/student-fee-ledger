@@ -20,7 +20,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 8. **Per-student serialization:** both payment and reversal lock the *enrollment* row `FOR UPDATE` before computing due or checking reversal state. That blocks concurrent cashiers (and concurrent reversal) on the same student across multiple app instances. The lock lives in PostgreSQL, not in a process.
 9. **Overpayment → 422** (`OverpaymentException`, not 409), with due computed *after* acquiring the student lock: `due = totalPayable − SUM(non-reversed payments)`. Verified by a 40-request concurrency test (10 succeed, 30 × 422).
 10. **Payments are never edited or deleted.** Corrections are `POST /payments/{id}/reversal`. A second reversal is rejected with `409 ALREADY_REVERSED` (unique constraint on `Reversals.PaymentId` plus an explicit check).
-11. **`receivedAt` cannot be in the future**, validated in UTC. When omitted, the server uses `now()`.
+11. **`receivedAt` cannot be in the future**, validated in UTC. When omitted, the server uses `now()`. Backdating is bounded to the enrollment date or later (see item 47).
 
 ## Dates & reports (Asia/Dhaka)
 
@@ -38,7 +38,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal. A background `OutboxWorker` drains them with retry/backoff semantics. In production this worker publishes to **RabbitMQ/Kafka**; the interface is already shaped for it. This gives at-least-once domain events without a distributed transaction.
 18. **Microservices/cloud-native:** the code is already split into Controller → Service → Repository with interfaces and DI, so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. (Layering: Controller → Service → EF Core DbContext; DbSets are the repositories and the DbContext is the unit of work.) Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
-20. **CI/CD:** GitHub Actions runs backend build + 20 backend tests (14 real-Postgres integration + 6 mocked unit cases) and 4 frontend time tests + build on every push/PR.
+20. **CI/CD:** GitHub Actions runs backend build + 22 backend tests (16 real-Postgres integration + 6 mocked unit cases) and 9 frontend unit tests (Dhaka time + discount allocation) + build on every push/PR.
 
 ## Bonuses delivered
 
@@ -79,6 +79,19 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 43. **Outbox claiming needed an explicit transaction.** In PostgreSQL autocommit mode, the row locks taken by `SELECT ... FOR UPDATE SKIP LOCKED` are released as soon as that statement finishes, so two app instances could still claim the same events before either updated them. The worker now wraps claim → mark → save in one transaction, which is what makes the multi-instance claim true. (Reasoned from PostgreSQL lock semantics and verified that events drain normally afterwards.)
 44. **Daily collection UI now lists reversals**, not just the net totals, so a cashier can reconcile the report without calling the API.
 45. **Whitespace-only inputs were re-checked, not assumed:** ASP.NET `[Required]` trims strings, so `"  "` for student name, branch name or reversal reason is already rejected with 400. No change was needed.
+
+## Ambiguities raised in review (each resolved explicitly)
+
+46. **Reversal reason is mandatory.** `POST /payments/{id}/reversal` requires `reason` (2–300 chars). It is stored on the `Reversal` row (never on the payment), shown on the student details screen and in the daily collection reversal table, and the UI keeps the Reverse button disabled until a reason is typed. The brief's "কারণ লিখতে হবে" is therefore enforced by both API and UI.
+47. **Backdating policy for `receivedAt`:** any past instant is accepted **from the enrollment's `CreatedAt` up to now**. Earlier times are rejected with 400; future times were already rejected. Rationale: a cashier may record money taken earlier in the day, but a student cannot pay before enrolling. Reports attribute the payment to the Dhaka day of `receivedAt`, so backdating intentionally moves it to that day's report.
+48. **No month or installment dimension exists.** The brief speaks of paying "এক বা একাধিক দফায়" (in one or more installments); each installment is simply one `Payment` row against the enrollment's total due. There is no month, course, or installment ledger, and none is required. If an institute needed month-wise tracking, it would be a separate receivable schedule that allocates payments.
+49. **Course-wise discount is a display computation, not stored data.** The brief requires the discount to be rounded once on the total (half-up). For the admission screen's course-wise breakdown, the already-rounded total is split across courses with the largest-remainder method, so the per-course rows sum *exactly* to the stored total discount. It is never persisted and never used for due. An alternative (rounding each course independently) would not add back up to the total, so it was rejected.
+50. **Search semantics:** case-insensitive substring (`ILIKE`) on student name **or** mobile, trimmed; a partial phone number works. Empty search returns all students. No pagination is implemented; the list is ordered newest first. At training-institute scale (thousands) this is fine; production would add paging.
+51. **Mobile numbers are not unique.** Each admission creates an independent enrollment, even for the same person or mobile; there is no identity merge or re-enrollment link. A returning student gets a new row for the new program. Duplicate course IDs inside one admission are de-duplicated.
+52. **Cross-branch reversal is allowed.** There is no login or role model (per the brief), so a cashier sitting on branch B can reverse a payment taken at branch A. The collection report always attributes the reversal to the **original payment's branch** and the **day it was reversed**, never to the branch where the reversal was clicked.
+53. **No cashier identity is recorded.** Because the brief requires no login, the audit trail is branch + receipt number + timestamps + reversal reason. Attributing an action to a person would require authentication, which is listed as a production change.
+54. **Enrollment corrections are accepted as impossible through the fixed API.** There is no `PATCH /students`, so a wrong name, discount or course selection cannot be edited. This is deliberate: the ledger is append-only. The workaround is to reverse all non-reversed payments and create a new enrollment (the old receipt numbers stay consumed). Production would add an adjustment/credit-note workflow rather than mutating history.
+55. **Double-click vs server-side idempotency.** The UI prevents rapid double submits with a synchronous ref lock. The API intentionally has no idempotency key: the brief fixes the payment request shape, and a retried request after a network timeout could still create a second payment if due remains. The due check bounds the damage and every payment has a unique receipt. Production would accept an `Idempotency-Key` header backed by a unique index and return the original payment on replay.
 
 ## What would change in production
 

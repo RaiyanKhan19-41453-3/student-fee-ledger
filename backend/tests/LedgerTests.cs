@@ -261,6 +261,40 @@ public class LedgerTests : IClassFixture<LedgerFixture>
     }
 
     [Fact]
+    public async Task ReceivedAtBeforeEnrollment_Rejected()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        var req = new HttpRequestMessage(HttpMethod.Post, $"/students/{sid}/payments")
+        { Content = JsonContent.Create(new { amount = 100, receivedAt = DateTime.UtcNow.AddDays(-3) }) };
+        req.Headers.Add("X-Branch-Id", b);
+        var r = await c.SendAsync(req);
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task StudentSearch_IsCaseInsensitiveAndMatchesPartialMobile()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var mobile = "018" + Random.Shared.Next(10000000, 99999999);
+        var created = await c.PostAsJsonAsync("/students", new
+        {
+            studentName = "MixedCase Seeker", mobile, branchId = b, programId = p,
+            courseIds = new[] { c1 }, discountPercent = 0
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        var byName = await c.GetFromJsonAsync<List<StudentSummary>>("/students?search=mixedcase seeker");
+        Assert.Contains(byName!, s => s.Mobile == mobile);
+        var byPartialPhone = await c.GetFromJsonAsync<List<StudentSummary>>($"/students?search={mobile[3..7]}");
+        Assert.Contains(byPartialPhone!, s => s.Mobile == mobile);
+    }
+
+    [Fact]
     public async Task ConcurrentReversals_OnlyOneSucceeds()
     {
         using var c = Client();
@@ -288,6 +322,15 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         var b = await NewBranchAsync(c, "96");
         var (p, c1, _) = await NewProgramAsync(c);
         var sid = await NewStudentAsync(c, b, p, [c1]);
+
+        // A payment taken 30h ago implies the student enrolled at least that long ago.
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+            var enrollment = await db.Enrollments.FirstAsync(x => x.Id == sid);
+            enrollment.CreatedAt = DateTime.UtcNow.AddDays(-2);
+            await db.SaveChangesAsync();
+        }
 
         var paidInstant = DateTime.UtcNow.AddHours(-30);   // definitely a previous Dhaka day
         var pay = await PayAsync(c, sid, b, 500, paidInstant);
@@ -414,6 +457,8 @@ public class LedgerTests : IClassFixture<LedgerFixture>
     record ProgramResp(string Id, string Name, List<CourseResp> Courses);
     record EnrollmentCourseResp(string CourseId, string CourseName, long FeeAmount);
     record EnrollResp(string Id, string StudentName, long TotalPayable);
+    record StudentSummary(string Id, string StudentName, string Mobile, string ProgramName,
+        long TotalPayable, long TotalPaid, long Due);
     record Envelope(EnrollmentFull Enrollment, List<PaymentResp> Payments);
     record EnrollmentFull(string Id, string StudentName, string Mobile, long TotalFee, long DiscountAmount,
         long TotalPayable, long TotalPaid, long Due, decimal DiscountPercent, List<EnrollmentCourseResp> Courses);
