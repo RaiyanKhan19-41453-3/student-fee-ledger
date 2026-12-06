@@ -68,7 +68,7 @@ upgraded by the `DropPaymentIsReversedFlag` migration; no `down -v` is required.
 node loadtest/loadtest.js http://localhost:8080
 ```
 
-It creates a branch, a program, 100 students, then fires **1,000 concurrent full-due payments**.
+It creates a branch, a program, 100 students, then fires **1,000 full-due payment attempts through a 50-worker concurrent pool** (10 attempts per student).
 
 ### Verified result (local run)
 
