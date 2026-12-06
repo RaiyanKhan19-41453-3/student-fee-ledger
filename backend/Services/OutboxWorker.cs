@@ -16,12 +16,16 @@ public sealed class OutboxWorker(IServiceScopeFactory scopes, ILogger<OutboxWork
             {
                 await using var scope = scopes.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
-                var pending = await db.Outbox.Where(o => !o.Published && o.Attempts < 5)
-                    .Take(20).ToListAsync(ct);
+                // SKIP LOCKED: with multiple app instances, each worker claims a
+                // disjoint batch. Without it, two instances would dispatch the same event.
+                var pending = await db.Outbox.FromSqlRaw(
+                    "SELECT * FROM \"Outbox\" WHERE \"Published\" = false AND \"Attempts\" < 5 " +
+                    "ORDER BY \"CreatedAt\" FOR UPDATE SKIP LOCKED LIMIT 20").ToListAsync(ct);
                 foreach (var ev in pending)
                 {
                     // local dispatch stand-in — swap for a broker publisher in production
                     ev.Published = true;
+                    ev.Attempts++;
                     logger.LogInformation("Dispatched {Type} {Id}", ev.Type, ev.Id);
                 }
                 if (pending.Count > 0) await db.SaveChangesAsync(ct);

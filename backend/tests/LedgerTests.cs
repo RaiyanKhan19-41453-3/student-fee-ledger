@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Ledger.Data;
+using Ledger.Models;
 using Xunit;
 
 namespace Ledger.Tests;
@@ -259,6 +260,92 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
     }
 
+    // ── cross-day reporting (the subtle brief rule) ──
+    [Fact]
+    public async Task ReversalOnLaterDay_IsCountedOnReversalDayAtOriginalBranch()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c, "96");
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+
+        var paidInstant = DateTime.UtcNow.AddHours(-30);   // definitely a previous Dhaka day
+        var pay = await PayAsync(c, sid, b, 500, paidInstant);
+        var payDay = DateOnly.FromDateTime(paidInstant.AddHours(6)).ToString("yyyy-MM-dd");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6)).ToString("yyyy-MM-dd");
+        Assert.NotEqual(payDay, today);
+
+        var oldBefore = await c.GetFromJsonAsync<CollectionResp>($"/branches/{b}/collections?date={payDay}");
+        Assert.Contains(oldBefore!.Payments, x => x.ReceiptNo == pay.ReceiptNo);
+        Assert.Empty(oldBefore.Reversals);
+
+        var rev = await c.PostAsJsonAsync($"/payments/{pay.Id}/reversal", new { reason = "Wrong student" });
+        Assert.Equal(HttpStatusCode.Created, rev.StatusCode);
+
+        // the past day's report is unchanged
+        var oldAfter = await c.GetFromJsonAsync<CollectionResp>($"/branches/{b}/collections?date={payDay}");
+        Assert.Equal(oldBefore.TotalCollected, oldAfter!.TotalCollected);
+        Assert.Empty(oldAfter.Reversals);
+
+        // the reversal day's report at the ORIGINAL branch carries the negative entry
+        var todayReport = await c.GetFromJsonAsync<CollectionResp>($"/branches/{b}/collections?date={today}");
+        Assert.Contains(todayReport!.Reversals, x => x.ReceiptNo == pay.ReceiptNo);
+        Assert.Equal(500, todayReport.TotalReversed);
+    }
+
+    [Fact]
+    public async Task PaymentRowRemainsByteForByteImmutableAfterReversal()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        var pay = await PayAsync(c, sid, b, 500);
+
+        static string Snapshot(Payment x) =>
+            $"{x.Id}|{x.EnrollmentId}|{x.BranchId}|{x.Amount}|{x.ReceivedAt:O}|{x.ReceiptNo}|{x.CreatedAt:O}";
+
+        string before;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+            before = Snapshot(await db.Payments.AsNoTracking().FirstAsync(x => x.Id == pay.Id));
+            // no status column exists at all — reversal state lives only in Reversals
+            Assert.Null(db.Model.FindEntityType(typeof(Payment))!.FindProperty("IsReversed"));
+        }
+
+        var r = await c.PostAsJsonAsync($"/payments/{pay.Id}/reversal", new { reason = "Mistake" });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+            Assert.Equal(before, Snapshot(await db.Payments.AsNoTracking().FirstAsync(x => x.Id == pay.Id)));
+            Assert.Equal(1, await db.Reversals.CountAsync(x => x.PaymentId == pay.Id));
+        }
+    }
+
+    [Fact]
+    public async Task BranchDueReport_GroupsStudentsByProgram()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var other = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var s1 = await NewStudentAsync(c, b, p, [c1]);
+        var s2 = await NewStudentAsync(c, b, p, [c1]);
+        await NewStudentAsync(c, other, p, [c1]);   // must not appear in this branch's report
+
+        await PayAsync(c, s1, b, 400);
+
+        var report = await c.GetFromJsonAsync<BranchDueResp>($"/branches/{b}/dues");
+        Assert.NotNull(report);
+        Assert.Equal(1600, report.TotalDue);         // (1000-400) + 1000
+        var row = Assert.Single(report.ByProgram);
+        Assert.Equal(2, row.Students);
+        Assert.Equal(1600, row.Due);
+    }
+
     // DTOs
     record BranchResp(string Id, string Code, string Name);
     record CourseResp(string Id, string Name, long FeeAmount);
@@ -273,6 +360,8 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         long Net, List<CollectionPay> Payments, List<CollectionRev> Reversals);
     record CollectionPay(string ReceiptNo, string StudentName, long Amount, DateTime ReceivedAt);
     record CollectionRev(string ReceiptNo, string StudentName, long Amount, DateTime ReversedAt, string Reason);
+    record ProgramDueRow(string ProgramId, string ProgramName, long Due, int Students);
+    record BranchDueResp(string BranchId, string BranchName, long TotalDue, List<ProgramDueRow> ByProgram);
 }
 
 public class LedgerFixture

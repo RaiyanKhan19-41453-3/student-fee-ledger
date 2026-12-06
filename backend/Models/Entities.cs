@@ -104,7 +104,8 @@ public class Payment
     public string ReceiptNo { get; set; } = string.Empty;        // exactly 10 digits
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-    public bool IsReversed { get; set; }
+    // Deliberately NO IsReversed column: the Payment row is never mutated.
+    // Reversal state is derived solely from the Reversal table.
 
     public Enrollment Enrollment { get; set; } = null!;
     public Branch Branch { get; set; } = null!;

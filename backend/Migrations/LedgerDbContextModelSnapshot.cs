@@ -217,9 +217,6 @@ namespace Ledger.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<bool>("IsReversed")
-                        .HasColumnType("boolean");
-
                     b.Property<string>("ReceiptNo")
                         .IsRequired()
                         .HasColumnType("text");

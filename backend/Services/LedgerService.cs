@@ -33,13 +33,12 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         var d = DateOnly.ParseExact(yyyyMmDd, "yyyy-MM-dd");
         return new DateTime(d.Year, d.Month, d.Day, 0, 0, 0, DateTimeKind.Utc) - DhakaOffset;
     }
-    static string DhakaIso(DateTime utcInstant) => utcInstant.Add(DhakaOffset).ToString("yyyy-MM-dd'T'HH:mm:ss");
-
     static long RoundHalfUp(decimal value) => (long)decimal.Round(value, 0, MidpointRounding.AwayFromZero);
 
     static EnrollmentResponse ToResponse(Enrollment e, long? paidOverride = null)
     {
-        var paid = paidOverride ?? (e.Payments?.Where(p => !p.IsReversed).Sum(p => p.Amount) ?? 0);
+        // Payment rows are immutable; whether a payment counts is decided by the Reversal table only.
+        var paid = paidOverride ?? (e.Payments?.Sum(p => p.Amount) ?? 0);
         return new EnrollmentResponse(
             e.Id, e.StudentName, e.Mobile, e.BranchId, e.Branch?.Name ?? "",
             e.ProgramId, e.TrainingProgram?.Name ?? "", e.DiscountPercent,
@@ -167,9 +166,9 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         var q = db.Enrollments.AsNoTracking().Include(e => e.TrainingProgram).AsQueryable();
         if (!string.IsNullOrWhiteSpace(search))
             q = q.Where(e => e.StudentName.Contains(search) || e.Mobile.Contains(search));
-        var rows = await q.OrderByDescending(e => e.CreatedAt).Take(500).ToListAsync();
+        var rows = await q.OrderByDescending(e => e.CreatedAt).ToListAsync();   // ALL students, no arbitrary cap
         var paidMap = await db.Payments.AsNoTracking()
-            .Where(p => !p.IsReversed && p.EnrollmentId != null)
+            .Where(p => p.EnrollmentId != null && !db.Reversals.Any(r => r.PaymentId == p.Id))
             .GroupBy(p => p.EnrollmentId)
             .Select(g => new { g.Key, Paid = g.Sum(p => p.Amount) })
             .ToDictionaryAsync(x => x.Key, x => x.Paid);
@@ -192,9 +191,11 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         var reversals = await db.Reversals.AsNoTracking()
             .Where(r => payments.Select(p => p.Id).Contains(r.PaymentId))
             .ToListAsync();
-        return new StudentDetailResponse(ToResponse(e, payments.Where(p => !p.IsReversed).Sum(p => p.Amount)),
+        var reversedIds = reversals.Select(r => r.PaymentId).ToHashSet();
+        return new StudentDetailResponse(
+            ToResponse(e, payments.Where(p => !reversedIds.Contains(p.Id)).Sum(p => p.Amount)),
             payments.Select(p => new PaymentResponse(p.Id, p.EnrollmentId, p.BranchId, p.Amount,
-                p.ReceivedAt, p.ReceiptNo, p.IsReversed)).ToList(),
+                p.ReceivedAt, p.ReceiptNo, reversedIds.Contains(p.Id))).ToList(),
             reversals.Select(r => new ReversalResponse(r.Id, r.PaymentId, r.Reason, r.ReversedAt)).ToList());
     }
 
@@ -211,11 +212,15 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             if (!await db.Branches.AnyAsync(b => b.Id == branchId))
             { await tx.RollbackAsync(); throw new NotFoundException("Branch not found."); }
 
+            if (req.ReceivedAt.HasValue && req.ReceivedAt.Value.Kind == DateTimeKind.Unspecified)
+            { await tx.RollbackAsync(); throw new ValidationException("receivedAt must include a timezone (send UTC ISO 8601)."); }
             var receivedAt = req.ReceivedAt?.ToUniversalTime() ?? DateTime.UtcNow;
             if (receivedAt > DateTime.UtcNow)
             { await tx.RollbackAsync(); throw new ValidationException("receivedAt cannot be in the future."); }
 
-            var paid = await db.Payments.Where(p => p.EnrollmentId == studentId && !p.IsReversed)
+            // A payment counts toward due only if no Reversal row exists for it.
+            var paid = await db.Payments
+                .Where(p => p.EnrollmentId == studentId && !db.Reversals.Any(r => r.PaymentId == p.Id))
                 .SumAsync(p => p.Amount);
             var due = locked.TotalPayable - paid;
             if (req.Amount > due)
@@ -276,7 +281,8 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
                 Reason = req.Reason.Trim(), ReversedAt = DateTime.UtcNow
             };
             db.Reversals.Add(r);
-            payment.IsReversed = true;
+            // The Payment row is NEVER touched — not even a flag. Its reversal
+            // status is derived from this Reversal row everywhere it is read.
             await OutboxAsync("PaymentReversed",
                 new { r.Id, paymentId, payment.BranchId, payment.Amount, r.ReversedAt });
 
@@ -305,10 +311,12 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         var payments = await db.Payments.AsNoTracking().Include(p => p.Enrollment)
             .Where(p => p.BranchId == branchId && p.ReceivedAt >= start && p.ReceivedAt < end)
             .OrderBy(p => p.ReceivedAt).ToListAsync();
-        var ids = payments.Select(p => p.Id).ToList();
-        var reversals = ids.Count == 0 ? [] : await db.Reversals.AsNoTracking()
+        // Reversals are counted on the REVERSAL day at the ORIGINAL payment's branch,
+        // even when the original payment was received on a different day.
+        // (Filtering by the payment's received day would lose cross-day reversals.)
+        var reversals = await db.Reversals.AsNoTracking()
             .Include(r => r.Payment).ThenInclude(p => p.Enrollment)
-            .Where(r => ids.Contains(r.PaymentId) && r.ReversedAt >= start && r.ReversedAt < end)
+            .Where(r => r.ReversedAt >= start && r.ReversedAt < end && r.Payment.BranchId == branchId)
             .ToListAsync();
 
         var resp = new CollectionResponse(
@@ -331,13 +339,15 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         var students = await db.Enrollments.AsNoTracking().Include(e => e.TrainingProgram)
             .Where(e => e.BranchId == branchId).ToListAsync();
         var paidMap = await db.Payments.AsNoTracking()
-            .Where(p => !p.IsReversed && p.EnrollmentId != null)
+            .Where(p => p.EnrollmentId != null && !db.Reversals.Any(r => r.PaymentId == p.Id))
             .GroupBy(p => p.EnrollmentId)
             .Select(g => new { g.Key, Paid = g.Sum(p => p.Amount) })
             .ToDictionaryAsync(x => x.Key, x => x.Paid);
 
-        var groups = students.GroupBy(e => e.TrainingProgram).Select(g => new ProgramDueRow(
-            g.Key?.Id ?? "", g.Key?.Name ?? "",
+        // Group by the FK, not the navigation object: AsNoTracking has no identity
+        // resolution, so two rows of the same program are different object instances.
+        var groups = students.GroupBy(e => e.ProgramId).Select(g => new ProgramDueRow(
+            g.Key, g.First().TrainingProgram?.Name ?? "",
             g.Sum(e => e.TotalPayable - paidMap.GetValueOrDefault(e.Id)), g.Count())).ToList();
         return new BranchDueResponse(branchId, branch.Name, groups.Sum(g => g.Due), groups);
     }
