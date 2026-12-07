@@ -24,7 +24,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 
 ## Dates & reports (Asia/Dhaka)
 
-12. **Bangladesh is permanently UTC+6 (no DST).** A day boundary is computed as `DateOnly 00:00 − 6h` in UTC — no `TimeZoneInfo`/tzdata dependency, correct regardless of server timezone.
+12. **Bangladesh is permanently UTC+6 (no DST).** A day boundary is computed as `DateOnly 00:00 − 6h` in UTC — no `TimeZoneInfo`/tzdata dependency, correct regardless of server timezone. Verified by running the full suite under `TZ=UTC`, `America/New_York` and `Asia/Dhaka` (38/38 in each), including a timestamp sent with a `+06:00` offset.
 13. **Collection report** for a Dhaka day = payments whose `receivedAt` falls in that Dhaka day **minus** reversals whose `ReversedAt` falls in that same day, attributed to the **original payment's branch**. This satisfies "reversal counted on the reversal day at the original branch" and "a later reversal never rewrites a past report" — the historical payment row is untouched; only the reversal day's report shows the negative entry. (A *new* backdated payment does land on its entered day; see item 47.)
 14. **UI shows all times converted to UTC+6** (`bdTime()` helper), independent of the cashier's computer timezone.
 
@@ -38,7 +38,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal, so no event is lost if the process dies. A background `OutboxWorker` claims batches transactionally. In production the publish step would go to **RabbitMQ/Kafka** with retry/backoff and a dead-letter queue; the local worker only marks events dispatched.
 18. **Microservices/cloud-native:** the code is layered Controller → Service → EF Core DbContext with interfaces and DI (DbSets act as repositories and the DbContext as the unit of work), so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
-20. **CI:** GitHub Actions runs backend build + 37 backend tests (27 real-Postgres integration + 10 unit cases) and 13 frontend unit tests (Dhaka time, discount allocation, program draft) + build on every push/PR.
+20. **CI:** GitHub Actions runs backend build + 38 backend tests (28 real-Postgres integration + 10 unit cases) and 13 frontend unit tests (Dhaka time, discount allocation, program draft) + build on every push/PR.
 
 ## Bonuses delivered
 
@@ -64,7 +64,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 34. **Redis connection is a singleton.** `ConnectionMultiplexer` is thread-safe; registering the cache service as scoped reconnected to Redis on every request.
 35. **UI fixes found by real browser testing:** the Setup branch form now posts the field names the API expects; the admission preview is actually rendered after Save; a reversal reason is required before the Reverse button enables; a stale localStorage branch is replaced by a real one after a DB reset.
 36. **Date parsing is culture-invariant** on both the controller and the service.
-37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 37 backend tests, 13 frontend tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
+37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 38 backend tests, 13 frontend tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
 
 ## Fourth audit (another actual re-check)
 

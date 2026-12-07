@@ -60,6 +60,7 @@ produces **no new findings**.
 | Ops | Multi-instance outbox was claimed but never exercised | Ran a second backend instance during the load test | 813 events, all Attempts=1, 0 unpublished, 0 duplicates |
 | Ops | Mixed payment/reversal concurrency was untested | Stress script on one student | 30 × 201, 0 × 500, unique receipts, paid+due=payable |
 | UI | Whole-Taka money inputs accepted decimals, though the API rejects them | `decimalScale=0` / `allowDecimal={false}`; browser shows `100.5` → `100` |
+| Time | Server-timezone independence was reasoned but never executed | Full suite run under `TZ=UTC`, `America/New_York`, `Asia/Dhaka` | 38/38 in all three; offset timestamp stored as the same UTC instant |
 | Search | `ILIKE` is rendered with `ESCAPE ''`, so literal `%`/`_` could never match | Switched to `lower + strpos`; added a wildcard test | SQL captured from the running API |
 | Tests | The branch-code allocator would exceed 2 digits as tests are added | Wrapped inside 10..99 | Code review |
 | Tests | "A reversed receipt is never reused" had no direct test | Added pay → reverse → pay | 37/37 tests |
@@ -88,7 +89,7 @@ back-to-back load tests.
 
 ## Verification snapshot
 
-- 37/37 backend tests (27 real-PostgreSQL integration + 10 unit), 13/13 frontend tests
+- 38/38 backend tests (28 real-PostgreSQL integration + 10 unit) under UTC, America/New_York and Asia/Dhaka, 13/13 frontend tests
 - 47/47 live edge-probe checks on a fresh database
 - Load test: 100 created / 900 × 422 / 0 errors / 0 receipt gaps / 0 duplicates
 - Migrations verified up, down to zero, and up again

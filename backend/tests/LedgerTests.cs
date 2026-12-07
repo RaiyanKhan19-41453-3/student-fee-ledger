@@ -285,6 +285,23 @@ public class LedgerTests : IClassFixture<LedgerFixture>
     }
 
     [Fact]
+    public async Task ReceivedAtWithOffset_IsStoredAsTheSameUtcInstant()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        var req = new HttpRequestMessage(HttpMethod.Post, $"/students/{sid}/payments")
+        { Content = JsonContent.Create(new { amount = 100, receivedAt = "2020-01-02T03:04:05+06:00" }) };
+        req.Headers.Add("X-Branch-Id", b);
+        var r = await c.SendAsync(req);
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var pay = (await r.Content.ReadFromJsonAsync<PaymentResp>())!;
+        // 2020-01-02 03:04:05 at +06:00 is 2020-01-01 21:04:05 UTC, whatever the server timezone.
+        Assert.Equal(new DateTime(2020, 1, 1, 21, 4, 5, DateTimeKind.Utc), pay.ReceivedAt.ToUniversalTime());
+    }
+
+    [Fact]
     public async Task ConcurrentReversals_OnlyOneSucceeds()
     {
         using var c = Client();
