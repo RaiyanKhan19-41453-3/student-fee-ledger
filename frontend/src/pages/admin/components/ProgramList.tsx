@@ -1,7 +1,8 @@
 import { Badge, Divider, Group, Paper, Text } from '@mantine/core'
-import { money } from '../../../lib/api.js'
+import { money } from '../../../lib/api'
+import type { Program } from '../../../lib/types'
 
-export default function ProgramList({ programs }) {
+export default function ProgramList({ programs }: { programs: Program[] }) {
   return <>
     <Divider label="Programs" labelPosition="left" my="lg" />
     {programs.map(p => (

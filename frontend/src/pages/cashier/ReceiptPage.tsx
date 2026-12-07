@@ -1,26 +1,17 @@
-import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Badge, Button, Divider, Group, Paper, Table, Text, Title } from '@mantine/core'
-import { apiFetch, bdTime, friendlyMessage, money } from '../../lib/api.js'
-import { useLedger } from '../../context/LedgerContext.jsx'
+import { bdTime, money } from '../../lib/api'
+import { useReceipt } from '../../hooks/queries'
 
 /** Printable customer receipt + reprint by receipt number (bonus, read-only). */
 export default function ReceiptPage() {
-  const { receiptNo } = useParams()
-  const { setErr } = useLedger()
-  const [receipt, setReceipt] = useState(null)
-  const [failed, setFailed] = useState(false)
+  const { receiptNo } = useParams<{ receiptNo: string }>()
+  const receiptQ = useReceipt(receiptNo)
 
-  useEffect(() => {
-    apiFetch(`/receipts/${encodeURIComponent(receiptNo)}`)
-      .then(setReceipt)
-      .catch(e => { setFailed(true); setErr(friendlyMessage(e)) })
-  }, [receiptNo, setErr])
+  if (receiptQ.isError) return <Text c="dimmed">Receipt not found. <Link to="/">Back to the dashboard</Link>.</Text>
+  if (!receiptQ.data) return <Text c="dimmed">Loading receipt…</Text>
 
-  if (failed) return <Text c="dimmed">Receipt not found. <Link to="/">Back to the dashboard</Link>.</Text>
-  if (!receipt) return <Text c="dimmed">Loading receipt…</Text>
-
-  const r = receipt
+  const r = receiptQ.data
   return <>
     <Group className="no-print" mb="md">
       <Button onClick={() => window.print()}>Print receipt</Button>

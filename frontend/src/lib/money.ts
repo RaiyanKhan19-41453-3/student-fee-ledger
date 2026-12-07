@@ -6,7 +6,7 @@
  * method so the per-course shares always sum EXACTLY to the total discount
  * (naive per-course half-up rounding does not).
  */
-export function allocateDiscount(courseFees, totalDiscount) {
+export function allocateDiscount(courseFees: number[], totalDiscount: number): number[] {
   const n = courseFees.length
   if (!n || totalDiscount <= 0) return courseFees.map(() => 0)
   const totalFee = courseFees.reduce((a, b) => a + b, 0)
@@ -16,8 +16,7 @@ export function allocateDiscount(courseFees, totalDiscount) {
   const shares = exact.map(x => Math.floor(x))
   let remaining = totalDiscount - shares.reduce((a, b) => a + b, 0)
 
-  // Largest fractional remainder first; ties resolved by course order so the
-  // result is deterministic.
+  // Largest fractional remainder first; ties resolved by course order.
   const order = exact
     .map((x, i) => ({ i, rem: x - Math.floor(x) }))
     .sort((a, b) => b.rem - a.rem || a.i - b.i)

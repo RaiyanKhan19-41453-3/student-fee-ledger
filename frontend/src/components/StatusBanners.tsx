@@ -1,5 +1,5 @@
 import { Alert } from '@mantine/core'
-import { useLedger } from '../context/LedgerContext.jsx'
+import { useLedger } from '../context/LedgerContext'
 
 export default function StatusBanners() {
   const { err, notice } = useLedger()

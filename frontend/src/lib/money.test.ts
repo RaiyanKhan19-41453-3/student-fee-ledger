@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { allocateDiscount } from './money.js'
 
-const sum = a => a.reduce((x, y) => x + y, 0)
+const sum = (a: number[]): number => a.reduce((x, y) => x + y, 0)
 
 describe('course-wise discount allocation (display only)', () => {
   it('always sums exactly to the rounded total discount', () => {
-    const cases = [
+    const cases: Array<[number[], number]> = [
       [[1000, 2000, 4000], 875],
       [[1000], 88],          // 87.5 rounded to 88 upstream
       [[333, 333, 334], 100],

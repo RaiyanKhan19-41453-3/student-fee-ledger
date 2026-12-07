@@ -13,7 +13,7 @@ export default function CashierNav() {
     : null
 
   return (
-    <Tabs value={active} onChange={navigate} variant="pills" radius="md" mb="md">
+    <Tabs value={active} onChange={(v: string | null) => { if (v) navigate(v) }} variant="pills" radius="md" mb="md">
       <Tabs.List>
         <Tabs.Tab value="/">Admission</Tabs.Tab>
         <Tabs.Tab value="/students">Students</Tabs.Tab>

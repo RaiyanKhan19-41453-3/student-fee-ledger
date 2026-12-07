@@ -1,29 +1,40 @@
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   ActionIcon, Button, Group, NumberInput, Paper, Text, TextInput, Title,
 } from '@mantine/core'
 import { IconPlus, IconTrash } from '@tabler/icons-react'
-import { apiFetch } from '../../../lib/api.js'
-import { draftToCourses } from '../../../lib/program.js'
-import { useLedger } from '../../../context/LedgerContext.jsx'
+import { apiFetch, friendlyMessage } from '../../../lib/api'
+import { draftToCourses, type CourseDraft, type CourseInput } from '../../../lib/program'
+import { useLedger } from '../../../context/LedgerContext'
+import { queryKeys } from '../../../hooks/queries'
+import { useGuardedMutation } from '../../../hooks/useGuardedMutation'
+import type { Program } from '../../../lib/types'
 
 export default function ProgramForm() {
-  const { refreshSetup, run, busy } = useLedger()
+  const { setErr, setNotice } = useLedger()
+  const qc = useQueryClient()
   const [name, setName] = useState('')
-  const [draft, setDraft] = useState([])
+  const [draft, setDraft] = useState<CourseDraft[]>([])
 
   const addRow = () => setDraft(d => [...d, { name: '', fee: '' }])
-  const updateRow = (i, patch) => setDraft(d => d.map((r, j) => j === i ? { ...r, ...patch } : r))
-  const removeRow = i => setDraft(d => d.filter((_, j) => j !== i))
+  const updateRow = (i: number, patch: Partial<CourseDraft>) =>
+    setDraft(d => d.map((r, j) => j === i ? { ...r, ...patch } : r))
+  const removeRow = (i: number) => setDraft(d => d.filter((_, j) => j !== i))
 
-  async function createProgram() {
-    const courses = draftToCourses(draft)
-    if (!courses) return
-    await run(async () => {
-      await apiFetch('/programs', { method: 'POST', body: { name: name.trim(), courses } })
+  const create = useGuardedMutation<Program, CourseInput[]>({
+    mutationFn: courses => apiFetch<Program>('/programs', { method: 'POST', body: { name: name.trim(), courses } }),
+    onSuccess: () => {
       setName(''); setDraft([])
-      await refreshSetup()
-    }, 'Program created.')
+      setNotice('Program created.')
+      void qc.invalidateQueries({ queryKey: queryKeys.programs })
+    },
+    onError: e => setErr(friendlyMessage(e)),
+  })
+
+  const save = () => {
+    const courses = draftToCourses(draft)
+    if (courses) create.mutateGuarded(courses)
   }
 
   return (
@@ -39,8 +50,8 @@ export default function ProgramForm() {
           <TextInput label={i === 0 ? 'Course name' : undefined} placeholder="Frontend"
             style={{ flex: 2 }} value={row.name}
             onChange={e => updateRow(i, { name: e.target.value })} />
-          <NumberInput label={i === 0 ? 'Fee (Taka)' : undefined} placeholder="5000" min={1} decimalScale={0} allowDecimal={false}
-            style={{ flex: 1 }} value={row.fee}
+          <NumberInput label={i === 0 ? 'Fee (Taka)' : undefined} placeholder="5000" min={1}
+            decimalScale={0} allowDecimal={false} style={{ flex: 1 }} value={row.fee}
             onChange={v => updateRow(i, { fee: v })} />
           <ActionIcon color="red" variant="light" size="lg" aria-label="Remove course"
             onClick={() => removeRow(i)}><IconTrash size={16} /></ActionIcon>
@@ -49,7 +60,7 @@ export default function ProgramForm() {
 
       <Group mt="sm">
         <Button variant="light" leftSection={<IconPlus size={16} />} onClick={addRow}>Add course</Button>
-        <Button loading={busy} onClick={createProgram}
+        <Button loading={create.isPending} onClick={save}
           disabled={!name.trim() || !draftToCourses(draft)}>Create program</Button>
       </Group>
     </Paper>

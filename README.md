@@ -2,7 +2,7 @@
 
 A production-style **Student Fee & Due Ledger** for an IT training institute with multiple branches.
 Cashiers enroll students, collect fees, issue gap-free branch-coded receipts, reverse mistakes,
-and reconcile daily collections. Built with .NET 10, PostgreSQL, Redis and React 18.
+and reconcile daily collections. Built with .NET 10, PostgreSQL, Redis and React 18 + TypeScript, with TanStack Query for server state.
 
 ## Requirements (and what does not work)
 
@@ -198,8 +198,9 @@ backend/
   tests/        28 integration + 10 unit cases
 frontend/
   src/
-    lib/          api client, Dhaka time, money/discount, program draft (+ unit tests)
-    context/      shared branch + setup state
+    lib/          typed api client, domain types, Dhaka time, money/discount, program draft (+ unit tests)
+    hooks/        TanStack Query hooks and the guarded-mutation wrapper
+    context/      shared branch + banner state
     components/   header, cashier nav, status banners
     pages/
       cashier/    admission, students, student details, daily collection

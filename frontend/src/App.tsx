@@ -1,14 +1,14 @@
 import { Link, Route, Routes } from 'react-router-dom'
 import { AppShell, Text } from '@mantine/core'
-import AppHeader from './components/AppHeader.jsx'
-import CashierNav from './components/CashierNav.jsx'
-import StatusBanners from './components/StatusBanners.jsx'
-import AdmissionPage from './pages/cashier/AdmissionPage.jsx'
-import StudentsPage from './pages/cashier/StudentsPage.jsx'
-import StudentDetailsPage from './pages/cashier/StudentDetailsPage.jsx'
-import CollectionPage from './pages/cashier/CollectionPage.jsx'
-import ReceiptPage from './pages/cashier/ReceiptPage.jsx'
-import AdminPage from './pages/admin/AdminPage.jsx'
+import AppHeader from './components/AppHeader'
+import CashierNav from './components/CashierNav'
+import StatusBanners from './components/StatusBanners'
+import AdmissionPage from './pages/cashier/AdmissionPage'
+import StudentsPage from './pages/cashier/StudentsPage'
+import StudentDetailsPage from './pages/cashier/StudentDetailsPage'
+import CollectionPage from './pages/cashier/CollectionPage'
+import ReceiptPage from './pages/cashier/ReceiptPage'
+import AdminPage from './pages/admin/AdminPage'
 
 export default function App() {
   return (

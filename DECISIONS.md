@@ -150,6 +150,13 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 93. **Multi-instance operation was verified, not just claimed:** a second backend instance shared the same PostgreSQL/Redis while the load test generated events. The outbox showed every event dispatched exactly once (813 × Attempts=1, 0 unpublished, 0 duplicates).
 94. **Mixed payment/reversal stress:** 10 payments, then 10 reversals + 10 payments concurrently on one student. All 201, no 500s, unique receipts, and `paid + due = payable` held.
 
+## Thirteenth pass (TypeScript + TanStack Query, requested)
+
+89. **The frontend is strict TypeScript.** `tsc --noEmit` runs as part of `npm run build`, so a type error fails the Docker build and CI. Domain shapes live in `lib/types.ts`.
+90. **TanStack Query owns server state.** Queries are keyed per resource (`branches`, `programs`, `students`, `student(id)`, `collection(branch,date)`, `dues(branch)`, `receipt(no)`); mutations invalidate the affected keys. Local UI state (drafts, selected branch, banners) stays in React state/context.
+91. **The synchronous double-submit lock remains.** A `useGuardedMutation` wrapper keeps a ref lock around TanStack mutations because `isPending` is still asynchronous state.
+92. **Client errors are not retried.** Only 5xx/network failures retry (twice); 4xx responses fail immediately and keep the friendly-message mapping.
+
 ## What would change in production
 
 - Real payment gateway integration with settlement reconciliation (server-side idempotency already exists, item 73).

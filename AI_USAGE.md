@@ -10,6 +10,7 @@ running the app and the test suites.
 - Drafting the domain entities, the service/controller layering and the React UI.
 - Design discussion for gap-free receipt allocation (why DB sequences burn numbers on rollback).
 - Writing the integration/unit tests and the load-test script.
+- Converting the frontend to strict TypeScript and TanStack Query.
 
 ## Where AI erred, and how it was caught
 
