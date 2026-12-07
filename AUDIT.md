@@ -63,7 +63,7 @@ produces **no new findings**.
 | Time | Server-timezone independence was reasoned but never executed | Full suite run under `TZ=UTC`, `America/New_York`, `Asia/Dhaka` | 38/38 in all three; offset timestamp stored as the same UTC instant |
 | Search | `ILIKE` is rendered with `ESCAPE ''`, so literal `%`/`_` could never match | Switched to `lower + strpos`; added a wildcard test | SQL captured from the running API |
 | Tests | The branch-code allocator would exceed 2 digits as tests are added | Wrapped inside 10..99 | Code review |
-| Tests | "A reversed receipt is never reused" had no direct test | Added pay → reverse → pay | 37/37 tests |
+| Tests | "A reversed receipt is never reused" had no direct test | Added pay → reverse → pay | Suite green |
 
 ## Checked, no defect
 
