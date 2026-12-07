@@ -38,7 +38,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal, so no event is lost if the process dies. A background `OutboxWorker` claims batches transactionally. In production the publish step would go to **RabbitMQ/Kafka** with retry/backoff and a dead-letter queue; the local worker only marks events dispatched.
 18. **Microservices/cloud-native:** the code is layered Controller → Service → EF Core DbContext with interfaces and DI (DbSets act as repositories and the DbContext as the unit of work), so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
-20. **CI:** GitHub Actions runs backend build + 38 backend tests (28 real-Postgres integration + 10 unit cases) and 18 frontend unit tests (Dhaka time, discount allocation, program draft, branch reconciliation) + build on every push/PR.
+20. **CI:** GitHub Actions runs backend build + 38 backend tests (28 real-Postgres integration + 10 unit cases) and 24 frontend unit tests (Dhaka time, discount allocation, program draft, branch reconciliation, pagination, shortcuts) + build on every push/PR.
 
 ## Bonuses delivered
 
@@ -64,7 +64,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 34. **Redis connection is a singleton.** `ConnectionMultiplexer` is thread-safe; registering the cache service as scoped reconnected to Redis on every request.
 35. **UI fixes found by real browser testing:** the Setup branch form now posts the field names the API expects; the admission preview is actually rendered after Save; a reversal reason is required before the Reverse button enables; a stale localStorage branch is replaced by a real one after a DB reset.
 36. **Date parsing is culture-invariant** on both the controller and the service.
-37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 38 backend tests, 18 frontend unit tests, 2 Playwright browser tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
+37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 38 backend tests, 24 frontend unit tests, 2 Playwright browser tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
 
 ## Fourth audit (another actual re-check)
 
@@ -86,7 +86,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 47. **Backdating policy for `receivedAt`: any past instant is accepted; only the future is rejected.** The brief lets the cashier enter when the money was actually taken. A payment can legitimately precede the admission data entry (money taken, paperwork recorded later), and the UI time input has minute precision, so a lower bound tied to the enrollment instant would reject valid entries. Reports attribute the payment to the Dhaka day of `receivedAt`, so backdating intentionally moves it to that day's report. A production institute that closes its books per day would lock days instead of distrusting timestamps.
 48. **No month or installment dimension exists.** The brief speaks of paying "এক বা একাধিক দফায়" (in one or more installments); each installment is simply one `Payment` row against the enrollment's total due. There is no month, course, or installment ledger, and none is required. If an institute needed month-wise tracking, it would be a separate receivable schedule that allocates payments.
 49. **Course-wise discount is a display computation, not stored data.** The brief requires the discount to be rounded once on the total (half-up). For the admission screen's course-wise breakdown, the already-rounded total is split across courses with the largest-remainder method, so the per-course rows sum *exactly* to the stored total discount. It is never persisted and never used for due. An alternative (rounding each course independently) would not add back up to the total, so it was rejected.
-50. **Search semantics:** case-insensitive substring on student name **or** mobile, trimmed; a partial phone number works. Implemented as `lower(col) LIKE`-free `strpos(lower(col), term)` (`ToLower().Contains`), because EF renders `ILIKE` with `ESCAPE ''`, which makes literal `%`/`_` searches impossible; `strpos` treats them literally. Empty search returns all students. No pagination is implemented; the list is ordered newest first. At training-institute scale (thousands) this is fine; production would add paging.
+50. **Search semantics:** case-insensitive substring on student name **or** mobile, trimmed; a partial phone number works. Implemented as `lower(col) LIKE`-free `strpos(lower(col), term)` (`ToLower().Contains`), because EF renders `ILIKE` with `ESCAPE ''`, which makes literal `%`/`_` searches impossible; `strpos` treats them literally. Empty search returns all students. The list is ordered newest first and paginated client-side (item 102); server-side paging remains a production change for very large datasets.
 51. **Mobile is the student identity (updated after review).** A separate `Students` table now stores one row per mobile number (`Mobile` unique); each admission creates a new `Enrollment` pointing at that student, so a returning student keeps one identity but gets a new enrollment per program. The most recent admission updates the stored name (there is no other way to correct a typo). Historical screens show the current name because it is master data, not ledger data. Duplicate course IDs inside one admission are still de-duplicated.
 52. **Cross-branch reversal is allowed.** There is no login or role model (per the brief), so a cashier sitting on branch B can reverse a payment taken at branch A. The collection report always attributes the reversal to the **original payment's branch** and the **day it was reversed**, never to the branch where the reversal was clicked.
 53. **No cashier identity is recorded.** Because the brief requires no login, the audit trail is branch + receipt number + timestamps + reversal reason. Attributing an action to a person would require authentication, which is listed as a production change.
@@ -170,6 +170,16 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 99. **Reversal is two-step:** Reverse reveals Confirm and Cancel; the reason is still required. An accidental single click can no longer reverse money.
 100. **Payment form conveniences:** Enter submits, and "Pay full due" fills the remaining amount.
 101. **Loading and empty states:** the student list shows a loading line, and the admin program list says when it is empty.
+
+## Fifteenth pass (P2, P3 and pagination)
+
+102. **Client-side pagination** on the student list (20 per page), payment history (10), collection payments and reversals (20), and the admin program list (10). The pure `paginate` function is unit-tested.
+103. **Accessibility and feedback:** banner messages are `aria-live` regions, loading and empty states are explicit, and the receipt reprint field submits with Enter.
+104. **Duplicate admission warning:** if that mobile already has an enrollment in the selected program, the admission screen warns before saving. It does not block, because the API deliberately allows a second enrollment.
+105. **Returning student hint:** the student list flags repeated mobile numbers with an enrollment count.
+106. **Dashboard (`/dashboard`):** today's collected, reversed and net per branch plus totals, built from the existing collection endpoint per branch (no new API).
+107. **Keyboard shortcuts:** `Alt+1` to `Alt+5` navigate to admission, students, collection, dashboard and admin. The mapping is data and is unit-tested.
+108. **Bengali localization was deliberately not implemented.** The brief does not require it, and unreviewed machine-style Bengali across a money UI is a liability. The right next step is a reviewed dictionary using the client's own terminology. The UI stays English, and the brief itself mixes English technical terms.
 
 ## What would change in production
 

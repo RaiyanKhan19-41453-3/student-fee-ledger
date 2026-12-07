@@ -6,7 +6,7 @@ import {
 import { apiFetch, friendlyMessage, money } from '../../lib/api'
 import { allocateDiscount, discountAmount } from '../../lib/money'
 import { useLedger } from '../../context/LedgerContext'
-import { queryKeys, usePrograms } from '../../hooks/queries'
+import { queryKeys, usePrograms, useStudents } from '../../hooks/queries'
 import { useGuardedMutation } from '../../hooks/useGuardedMutation'
 import ScrollTable from '../../components/ScrollTable'
 import type { Enrollment } from '../../lib/types'
@@ -41,6 +41,12 @@ export default function AdmissionPage() {
   const previewTotalFee = selectedCourses.reduce((a, c) => a + c.feeAmount, 0)
   const previewDiscount = discountAmount(previewTotalFee, Number(form.discount || 0))
   const previewPayable = previewTotalFee - previewDiscount
+  // Warn (do not block) if this person already has an enrollment in this program.
+  const mobile = form.mobile?.trim() ?? ''
+  const sameMobileQ = useStudents(mobile, mobile.length >= 6)
+  const duplicates = chosenProgram
+    ? (sameMobileQ.data ?? []).filter(s => s.programName === chosenProgram.name)
+    : []
 
   const enroll = useGuardedMutation<Enrollment, EnrollmentInput>({
     mutationFn: body => apiFetch<Enrollment>('/students', { method: 'POST', body }),
@@ -88,6 +94,10 @@ export default function AdmissionPage() {
           ))}
         </Group>
       </>}
+
+      {duplicates.length > 0 && <Alert color="yellow" mt="sm">
+        {duplicates[0].studentName} already has an enrollment in this program. Saving will create another one.
+      </Alert>}
 
       {selectedCourses.length > 0 && <Text mt="sm" fw={500}>
         Total fee {money(previewTotalFee)} · Discount {Number(form.discount || 0)}% = {money(previewDiscount)} · Payable {money(previewPayable)}

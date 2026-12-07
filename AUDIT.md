@@ -80,6 +80,15 @@ names and reasons (400), cached versus DB timestamps, duplicate course IDs (char
 clean-clone deployment, back-to-back load tests, Bengali student names, leading-zero branch
 codes, XSS attempts, narrow viewports, print media, and the first-run empty-database flow.
 
+## Requested improvements delivered
+
+- Cashier UX: live admission totals, receipt panel after payment, two-step reversal,
+  full-due shortcut, Enter submit, aria-live banners, loading and empty states.
+- Pagination on the student list, payment history, collection rows and program list.
+- Duplicate-admission warning and a returning-student hint.
+- Dashboard with today's collection per branch, and Alt+1..5 keyboard navigation.
+- Bengali localization: deliberately not done (needs reviewed client terminology).
+
 ## Open items (cannot be closed inside this assignment)
 
 - Authentication, roles, and protecting `/admin`: the brief explicitly requires no login.
@@ -88,14 +97,14 @@ codes, XSS attempts, narrow viewports, print media, and the first-run empty-data
 - A real message broker and dead-letter queue: the transactional outbox is in place.
 - Payment gateway integration and settlement reconciliation: external provider decision.
 - HA PostgreSQL, read replicas, partitioning: scale and infrastructure.
-- Pagination for very large lists: documented production change.
+- Server-side pagination for very large datasets: client-side paging is in place.
 - Bengali localization and an accessibility pass: optional product work.
 - Rate limiting or a WAF: edge deployment.
 
 ## Verification snapshot
 
 - 38 backend tests (28 real-PostgreSQL integration plus 10 unit), green under three server timezones.
-- 18 frontend unit tests and 2 Playwright browser tests.
+- 24 frontend unit tests and 2 Playwright browser tests.
 - 47 live edge-probe checks on a fresh database.
 - Load test: 100 created, 900 rejected with 422, 0 errors, 0 receipt gaps, 0 duplicates.
 - Migrations verified up, down to zero, and up again.

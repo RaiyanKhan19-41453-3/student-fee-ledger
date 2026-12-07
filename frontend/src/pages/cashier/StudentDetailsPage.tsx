@@ -10,6 +10,8 @@ import { useLedger } from '../../context/LedgerContext'
 import { queryKeys, useStudent } from '../../hooks/queries'
 import { useGuardedMutation } from '../../hooks/useGuardedMutation'
 import ScrollTable from '../../components/ScrollTable'
+import Pager from '../../components/Pager'
+import { usePaged } from '../../hooks/usePaged'
 import type { Payment, Reversal } from '../../lib/types'
 
 interface PaymentForm {
@@ -47,6 +49,9 @@ export default function StudentDetailsPage() {
     },
     onError: e => setErr(friendlyMessage(e)),
   })
+
+  // Hooks must run before the early returns below.
+  const paymentsPage = usePaged(studentQ.data?.payments ?? [], 10)
 
   const reverse = useGuardedMutation<Reversal, { paymentId: string; reason: string }>({
     mutationFn: ({ paymentId, reason }) => apiFetch<Reversal>(`/payments/${paymentId}/reversal`, {
@@ -129,7 +134,7 @@ export default function StudentDetailsPage() {
           <Table.Th>Receipt</Table.Th><Table.Th>Branch</Table.Th><Table.Th>Amount</Table.Th>
           <Table.Th>Received (Dhaka)</Table.Th><Table.Th>Status</Table.Th><Table.Th />
         </Table.Tr></Table.Thead>
-        <Table.Tbody>{detail.payments.map(p => (
+        <Table.Tbody>{paymentsPage.items.map(p => (
           <Table.Tr key={p.id}>
             <Table.Td>{p.receiptNo}</Table.Td><Table.Td>{p.branchId}</Table.Td><Table.Td>{money(p.amount)}</Table.Td>
             <Table.Td>{bdTime(p.receivedAt)}</Table.Td>
@@ -155,6 +160,7 @@ export default function StudentDetailsPage() {
           </Table.Tr>
         ))}</Table.Tbody>
       </ScrollTable>
+      <Pager {...paymentsPage} />
     </Paper>
   </>
 }

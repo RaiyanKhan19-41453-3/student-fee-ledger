@@ -8,6 +8,7 @@ export default function CashierNav() {
   if (pathname.startsWith('/admin')) return null
 
   const active = pathname === '/' ? '/'
+    : pathname.startsWith('/dashboard') ? '/dashboard'
     : pathname.startsWith('/students') ? '/students'
     : pathname.startsWith('/collection') ? '/collection'
     : null
@@ -18,6 +19,7 @@ export default function CashierNav() {
         <Tabs.Tab value="/">Admission</Tabs.Tab>
         <Tabs.Tab value="/students">Students</Tabs.Tab>
         <Tabs.Tab value="/collection">Daily collection</Tabs.Tab>
+        <Tabs.Tab value="/dashboard">Dashboard</Tabs.Tab>
       </Tabs.List>
     </Tabs>
   )

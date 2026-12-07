@@ -21,11 +21,12 @@ export const useBranches = () =>
 export const usePrograms = () =>
   useQuery({ queryKey: queryKeys.programs, queryFn: () => apiFetch<Program[]>('/programs') })
 
-export const useStudents = (search: string) =>
+export const useStudents = (search: string, enabled = true) =>
   useQuery({
     queryKey: queryKeys.students(search),
     queryFn: () => apiFetch<StudentSummary[]>('/students' + (search ? `?search=${encodeURIComponent(search)}` : '')),
     placeholderData: keepPreviousData,
+    enabled,
   })
 
 export const useStudent = (studentId: string) =>
