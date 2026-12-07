@@ -38,7 +38,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal, so no event is lost if the process dies. A background `OutboxWorker` claims batches transactionally. In production the publish step would go to **RabbitMQ/Kafka** with retry/backoff and a dead-letter queue; the local worker only marks events dispatched.
 18. **Microservices/cloud-native:** the code is layered Controller → Service → EF Core DbContext with interfaces and DI (DbSets act as repositories and the DbContext as the unit of work), so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
-20. **CI:** GitHub Actions runs backend build + 38 backend tests (28 real-Postgres integration + 10 unit cases) and 24 frontend unit tests (Dhaka time, discount allocation, program draft, branch reconciliation, pagination, shortcuts) + build on every push/PR.
+20. **CI:** GitHub Actions runs backend build + 39 backend tests (28 real-Postgres integration + 11 unit cases) and 24 frontend unit tests (Dhaka time, discount allocation, program draft, branch reconciliation, pagination, shortcuts) + build on every push/PR.
 
 ## Bonuses delivered
 
@@ -64,7 +64,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 34. **Redis connection is a singleton.** `ConnectionMultiplexer` is thread-safe; registering the cache service as scoped reconnected to Redis on every request.
 35. **UI fixes found by real browser testing:** the Setup branch form now posts the field names the API expects; the admission preview is actually rendered after Save; a reversal reason is required before the Reverse button enables; a stale localStorage branch is replaced by a real one after a DB reset.
 36. **Date parsing is culture-invariant** on both the controller and the service.
-37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 38 backend tests, 24 frontend unit tests, 2 Playwright browser tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
+37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 39 backend tests, 24 frontend unit tests, 2 Playwright browser tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
 
 ## Fourth audit (another actual re-check)
 
@@ -187,10 +187,12 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 
 111. **`.env.example` lists every supported variable with working values**, and Compose forwards them: host ports, `VITE_API_URL` (build-time), `CORS_ORIGINS`, `DATABASE_URL` and `REDIS_URL`. Copy it to `.env` (git-ignored). Verified by running the stack from a real `.env`: the backend container received the `postgres://` URI and a payment succeeded, and a backend started with `CORS_ORIGINS=http://example.com` allowed exactly that origin and no other.
 
-112. **Horizontal scaling is an opt-in Compose override** (`docker-compose.scale.yml`): the backend's fixed host port is removed with Compose's `!reset` tag, `deploy.replicas: 3` runs three instances, and an nginx load balancer takes over `BACKEND_PORT`. Every replica uses the same PostgreSQL and Redis, which is what keeps receipts gapless and payments serialized. It uses its own project name so it cannot disturb the default stack.
-113. **Scaling was verified, not assumed:** the load test through the balancer spread requests over all replicas (385/360/359), produced no receipt gaps or duplicates, and left every outbox event dispatched exactly once.
+112. **The backend has no host port, so scaling needs no override.** An nginx balancer always owns `BACKEND_PORT` and fronts the backend; `docker compose up -d --scale backend=N` simply adds replicas. The balancer resolves replica addresses dynamically (`upstream ... resolve`), which was verified to round-robin. Every replica uses the same PostgreSQL and Redis, which is what keeps receipts gapless and payments serialized.
+113. **Scaling was verified, not assumed:** with three replicas, 90-request bursts were split 30/30/30 on every round, the load test through the balancer produced no receipt gaps or duplicates, and every outbox event was dispatched exactly once.
 
 114. **Deployment portability hooks, but no platform manifests.** The frontend reads a runtime `/config.js` (build-time `VITE_API_URL` remains the fallback), the API exposes `/health/live` and `/health/ready`, and `--migrate-only` plus `RUN_MIGRATIONS=false` allow a separate migration step. Actual Kubernetes or AWS deployment descriptors are deliberately not part of the assignment; item 7 of OPERATIONS lists what a deploying team would change.
+
+115. **Each instance caps its Npgsql pool at 20 by default.** A 300-request burst against 3 replicas with the default pool of 100 each exhausted PostgreSQL (`max_connections=100`, "too many clients already") and returned 500s. With the cap (3 × 20 = 60) the same burst returned 300 × 200 and PostgreSQL logged zero refusals. Size it with: replicas × pool < max_connections.
 
 ## What would change in production
 

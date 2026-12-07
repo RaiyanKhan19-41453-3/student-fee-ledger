@@ -44,7 +44,8 @@ public static class ConnectionStringResolver
         foreach (var pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
         {
             var kv = pair.Split('=', 2);
-            try { builder[kv[0]] = kv.Length > 1 ? Uri.UnescapeDataString(kv[1]) : ""; }
+            // Option names can be URL-encoded too, e.g. Maximum%20Pool%20Size.
+            try { builder[Uri.UnescapeDataString(kv[0])] = kv.Length > 1 ? Uri.UnescapeDataString(kv[1]) : ""; }
             catch (ArgumentException) { /* unknown option: ignore rather than crash */ }
         }
         return builder.ConnectionString;

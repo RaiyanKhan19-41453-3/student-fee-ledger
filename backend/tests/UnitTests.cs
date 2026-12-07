@@ -33,6 +33,15 @@ public class ConnectionStringUnitTests
     }
 
     [Fact]
+    public void PostgresUriPreservesUrlEncodedPoolSize()
+    {
+        var parsed = new Npgsql.NpgsqlConnectionStringBuilder(
+            Ledger.Data.ConnectionStringResolver.Normalize(
+                "postgres://u:p@db:5432/ledger?Maximum%20Pool%20Size=20"));
+        Assert.Equal(20, parsed.MaxPoolSize);
+    }
+
+    [Fact]
     public void PostgresUriPreservesSslModeAndEncodedPassword()
     {
         var parsed = new Npgsql.NpgsqlConnectionStringBuilder(

@@ -95,18 +95,17 @@ This repo also includes what a client deployment needs beyond the assignment:
 - **nginx** serving the built SPA as a non-root container (with React Router fallback), and base images pinned to verified versions.
 - **Runbook** in [`OPERATIONS.md`](OPERATIONS.md) plus `scripts/backup.sh` / `scripts/restore.sh`.
 - **Portable deployment hooks**: the frontend API URL can be overridden at runtime (`/config.js`), probes can use `/health/live` and `/health/ready`, and migrations can run as a separate step (`--migrate-only` with `RUN_MIGRATIONS=false` on the instances). Actual Kubernetes or AWS manifests are deliberately not part of this assignment; OPERATIONS lists the changes a team would make.
-- **Horizontal scaling**: `docker-compose.scale.yml` runs 3 backend replicas behind an nginx load balancer:
+- **Horizontal scaling**: the backend has no host port; nginx owns `BACKEND_PORT` and fronts it, so scaling needs no override file:
   ```bash
-  BACKEND_PORT=18087 FRONTEND_PORT=15187 docker compose -p ledger-scale \
-    -f docker-compose.yml -f docker-compose.scale.yml up -d --build
+  docker compose up -d --scale backend=3
   ```
-  `BACKEND_PORT` then belongs to the load balancer. All replicas share one PostgreSQL and Redis, so receipts stay gapless and payments serialize in the database. Add `--scale backend=N` to change the replica count. Requires Compose v2.24+ (for the `!reset` tag) and a separate project name to avoid clashing with the default stack.
+  All replicas share one PostgreSQL and Redis, so receipts stay gapless and payments serialize in the database. Cap each instance's connection pool (the default here is 20) so replicas together stay under PostgreSQL `max_connections`.
 
 Still required before a real go-live: authentication/roles (the brief forbids a login here), TLS, `CORS_ORIGINS` set to the real origin, and backups/monitoring per the runbook.
 
 ## Tests
 
-38 backend tests - 28 xUnit integration tests against a real PostgreSQL plus 10 unit cases
+39 backend tests - 28 xUnit integration tests against a real PostgreSQL plus 11 unit cases
 (mocked cache/logger with Moq, in-memory DbContext, connection-string parsing). Integration coverage: discount rounding, fee snapshot immutability,
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
@@ -226,7 +225,7 @@ backend/
   Models/       Student, Branch, Counter, TrainingProgram, Course, Enrollment, Payment, Reversal, OutboxEvent
   Dtos/         request/response records
   Middleware/   exception handling, request logging
-  tests/        28 integration + 10 unit cases
+  tests/        28 integration + 11 unit cases
 frontend/
   src/
     lib/          typed api client, domain types, Dhaka time, money/discount, program draft (+ unit tests)

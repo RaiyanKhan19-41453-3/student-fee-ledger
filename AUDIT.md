@@ -90,7 +90,8 @@ codes, XSS attempts, narrow viewports, print media, and the first-run empty-data
 - Duplicate-admission warning and a returning-student hint.
 - Dashboard with today's collection per branch, and Alt+1..5 keyboard navigation.
 - Bengali localization: deliberately not done (needs reviewed client terminology).
-- Horizontal scaling override with an nginx load balancer and 3 replicas, verified by a load test through the balancer (balanced requests, no receipt gaps, single outbox dispatch).
+- Horizontal scaling without an override file: the balancer owns the API port, and `--scale backend=3` was verified with even request distribution, no receipt gaps and single outbox dispatch.
+- Connection-pool exhaustion under 3 replicas returned 500s; the per-instance pool is now capped at 20, and the same 300-request burst returns all 200 with zero PostgreSQL refusals.
 - Deployment portability hooks: runtime frontend config, readiness endpoint, migrations-only mode. Platform manifests are intentionally out of scope.
 
 ## Open items (cannot be closed inside this assignment)
@@ -107,7 +108,7 @@ codes, XSS attempts, narrow viewports, print media, and the first-run empty-data
 
 ## Verification snapshot
 
-- 38 backend tests (28 real-PostgreSQL integration plus 10 unit), green under three server timezones.
+- 39 backend tests (28 real-PostgreSQL integration plus 11 unit), green under three server timezones.
 - 24 frontend unit tests and 2 Playwright browser tests.
 - 47 live edge-probe checks on a fresh database.
 - Load test: 100 created, 900 rejected with 422, 0 errors, 0 receipt gaps, 0 duplicates.
