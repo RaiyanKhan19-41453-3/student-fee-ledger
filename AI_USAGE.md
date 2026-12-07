@@ -11,6 +11,7 @@ running the app and the test suites.
 - Design discussion for gap-free receipt allocation (why DB sequences burn numbers on rollback).
 - Writing the integration/unit tests and the load-test script.
 - Converting the frontend to strict TypeScript and TanStack Query.
+- The Playwright E2E specs and their Docker-only runner.
 
 ## Where AI erred, and how it was caught
 

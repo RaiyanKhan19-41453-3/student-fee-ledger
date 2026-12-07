@@ -107,6 +107,20 @@ docker compose -f docker-compose.test.yml down -v
 
 No .NET SDK, Node or PostgreSQL is needed on the host for this.
 
+### Run the browser E2E tests (Playwright, optional)
+
+Docker only, no host browser or Node needed:
+
+```bash
+BACKEND_PORT=18090 docker compose -p ledger-e2e --profile e2e up --build \
+  --abort-on-container-exit --exit-code-from playwright playwright
+docker compose -p ledger-e2e down -v
+```
+
+Chromium runs inside the official Playwright container against a disposable Compose project, so the
+main stack and its data are untouched. The two specs cover the cashier flow (admission → payment →
+reversal → collection → receipt) and the admin flow (draft courses → create program → change fee).
+
 ### Or run them on the host
 
 Requires the **.NET 10 SDK**, **Node 18+** and a reachable PostgreSQL (Redis is not needed).

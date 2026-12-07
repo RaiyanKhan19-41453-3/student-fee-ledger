@@ -160,6 +160,9 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 93. **A failed branch load must not clear the cashier's branch.** The TypeScript rewrite initially treated an errored query as "no branches", wiping the remembered selection during a server outage. The rule now lives in a pure, unit-tested helper (`reconcileBranch`): pending or failed loads keep the selection; only a successful empty load clears it.
 94. **Query errors are translated honestly in the UI.** A network outage on the receipt or details page now says "Cannot reach the server" instead of "not found"; a 404 still says not found.
 
+95. **Browser E2E tests are additive** (Playwright). Chromium runs inside the official Playwright container against a disposable Compose project (`-p ledger-e2e`); Playwright starts Vite inside the same container and the backend is reached over the Compose network. No host Node, browser or display is needed, and the main stack is untouched. Two specs cover the cashier and admin flows.
+96. **E2E is not part of CI.** It needs a ~2 GB browser image and a full second stack per run; the unit/integration suites already gate the workflow. The exact command is in the README.
+
 ## What would change in production
 
 - Real payment gateway integration with settlement reconciliation (server-side idempotency already exists, item 73).

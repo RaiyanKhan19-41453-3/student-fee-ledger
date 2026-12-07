@@ -57,6 +57,25 @@ services:
       backend:
         condition: service_healthy
 
+  # E2E tests, no host Node/browser needed:
+  #   BACKEND_PORT=18090 docker compose -p ledger-e2e --profile e2e up --build \
+  #     --abort-on-container-exit --exit-code-from playwright playwright
+  #   docker compose -p ledger-e2e down -v
+  playwright:
+    image: mcr.microsoft.com/playwright:v1.65.2-jammy
+    profiles: ["e2e"]
+    working_dir: /work
+    volumes:
+      - ./frontend:/src:ro
+    environment:
+      E2E_BASE_URL: http://127.0.0.1:5173
+      E2E_API_URL: http://backend:8080
+      VITE_API_URL: http://backend:8080
+    depends_on:
+      backend:
+        condition: service_healthy
+    command: ["sh", "-c", "cp -r /src/. /work/ && rm -rf /work/node_modules /work/dist && npm ci && npx playwright test"]
+
   frontend:
     restart: unless-stopped
     build:
