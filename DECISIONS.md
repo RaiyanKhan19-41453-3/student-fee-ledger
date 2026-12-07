@@ -135,6 +135,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 81. **Compose services restart automatically** (`restart: unless-stopped`) so a host reboot or crash does not leave the stack down.
 82. **A remembered branch is cleared when the branch list is empty** (e.g. after a database reset), instead of keeping a phantom selection in the dropdown.
 83. **Reversal reason is now visible on the student details table** beside the REVERSED badge (time and reason), not only in the collection report.
+84. **CORS is an allowlist.** `CORS_ORIGINS` (comma separated) controls browser origins; with none set, only localhost/127.0.0.1/::1 are allowed. This replaces the earlier allow-any policy; a deployed frontend must set the variable.
 
 ## What would change in production
 

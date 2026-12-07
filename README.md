@@ -35,7 +35,7 @@ docker compose up --build
 Stop with `docker compose down`; add `-v` to also erase the database and Redis data.
 
 Database and Redis connections are environment variables: `DATABASE_URL` (key-value or `postgres://`
-URI) or `ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__ConnectionString`.
+URI) or `ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__ConnectionString`. Browser origins are an allowlist: localhost/127.0.0.1 by default, or set `CORS_ORIGINS` (comma separated) for a deployed frontend.
 
 **No login** — pick your branch from the dropdown at the top; payments are recorded under it.
 
@@ -84,7 +84,7 @@ This repo also includes what a client deployment needs beyond the assignment:
 - **nginx** serving the built SPA as a non-root container (with React Router fallback), and base images pinned to verified versions.
 - **Runbook** in [`OPERATIONS.md`](OPERATIONS.md) plus `scripts/backup.sh` / `scripts/restore.sh`.
 
-Still required before a real go-live: authentication/roles (the brief forbids a login here), TLS, a CORS allowlist, and backups/monitoring per the runbook.
+Still required before a real go-live: authentication/roles (the brief forbids a login here), TLS, `CORS_ORIGINS` set to the real origin, and backups/monitoring per the runbook.
 
 ## Tests
 
@@ -209,6 +209,7 @@ scripts/        backup.sh, restore.sh
 OPERATIONS.md   production runbook (deploy, backup, monitoring, incidents)
 DECISIONS.md    assumptions, trade-offs, production changes
 AI_USAGE.md     AI assistance disclosure
+AUDIT.md        tracked audit ledger: findings, fixes, evidence, open items
 ```
 
 ## License note

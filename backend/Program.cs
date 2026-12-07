@@ -14,8 +14,18 @@ else builder.Logging.AddJsonConsole();
 var conn = ConnectionStringResolver.Resolve(builder.Configuration);
 builder.Services.AddDbContext<LedgerDbContext>(o => o.UseNpgsql(conn));
 
+// Browser origins: localhost/127.0.0.1 by default (the assignment runs locally);
+// set CORS_ORIGINS (comma separated) for a deployed frontend.
+var corsOrigins = (Environment.GetEnvironmentVariable("CORS_ORIGINS")
+                   ?? builder.Configuration["Cors:AllowedOrigins"] ?? "")
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
-    p.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader().WithExposedHeaders("X-Request-Id")));
+    p.SetIsOriginAllowed(origin =>
+        corsOrigins.Length > 0
+            ? corsOrigins.Contains(origin, StringComparer.OrdinalIgnoreCase)
+            : Uri.TryCreate(origin, UriKind.Absolute, out var u)
+              && (u.Host is "localhost" or "127.0.0.1" or "::1"))
+     .AllowAnyMethod().AllowAnyHeader().WithExposedHeaders("X-Request-Id")));
 // Singleton: ConnectionMultiplexer is thread-safe and must NOT be reconnected
 // on every request scope.
 builder.Services.AddSingleton<ICacheService, CacheService>();

@@ -23,7 +23,7 @@ injected environment variables; the values in `docker-compose.yml` are local-dev
 2. Run the backend with production connection strings and `ASPNETCORE_ENVIRONMENT=Production`
    (JSON logs are emitted in Production).
 3. Put TLS in front (reverse proxy or load balancer). The app itself serves HTTP on 8080.
-4. Restrict CORS to the real frontend origin (currently permissive for the assignment).
+4. Set `CORS_ORIGINS` to the real frontend origin(s). With it unset, only localhost/127.0.0.1 origins are allowed.
 5. Protect `/admin`: the assignment deliberately has **no login**, so before a client
    deployment put authentication and an admin role in front of that route (or in the API).
 6. Migrations run automatically at backend startup. With several instances this is safe
@@ -98,7 +98,7 @@ table gets large.
 
 - [ ] Authentication + cashier/admin roles; `/admin` protected
 - [ ] TLS everywhere
-- [ ] CORS allowlist
+- [ ] `CORS_ORIGINS` set to the real frontend origin
 - [ ] Secrets in a secret manager, rotated
 - [ ] Rate limiting on public endpoints
 - [ ] Dependency and image scanning
