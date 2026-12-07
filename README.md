@@ -4,6 +4,25 @@ A production-style **Student Fee & Due Ledger** for an IT training institute wit
 Cashiers enroll students, collect fees, issue gap-free branch-coded receipts, reverse mistakes,
 and reconcile daily collections. Built with .NET 10, PostgreSQL, Redis and React 18.
 
+## Requirements (and what does not work)
+
+The app and the tests run entirely in Docker, so the commands are the same on Linux, macOS and
+Windows (PowerShell, CMD or WSL):
+
+| Needed | For | Version |
+|---|---|---|
+| Docker Engine or Docker Desktop, with **Compose v2** | running the app and the tests | `docker compose version` must work |
+| Free ports `8080` and `5173` (configurable) | the app | `BACKEND_PORT`, `FRONTEND_PORT` |
+| Node 22 (optional) | the load test only | `node --version` |
+
+What does **not** work:
+- Docker without the Compose v2 plugin (`docker-compose` v1 is not used).
+- The **.NET 8 SDK**: the backend targets `net10.0` (any .NET 10 SDK works).
+- **Node < 18** for the frontend tooling (Node 22 is what is tested).
+- Running the app without Docker unless you install PostgreSQL and Redis yourself.
+
+The Docker commands below were verified on Linux; they use the same Compose syntax on every OS.
+
 ## Quick start
 
 ```bash
@@ -13,7 +32,10 @@ docker compose up --build
 - Frontend: http://localhost:5173
 - Backend: http://localhost:8080 — health `/health`, OpenAPI `/openapi/v1.json`
 
-Only Docker is required. Database and Redis connections are environment variables: `DATABASE_URL` (key-value or `postgres://` URI) or `ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__ConnectionString`.
+Stop with `docker compose down`; add `-v` to also erase the database and Redis data.
+
+Database and Redis connections are environment variables: `DATABASE_URL` (key-value or `postgres://`
+URI) or `ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__ConnectionString`.
 
 **No login** — pick your branch from the dropdown at the top; payments are recorded under it.
 
@@ -70,28 +92,63 @@ Still required before a real go-live: authentication/roles (the brief forbids a 
 (mocked cache/logger with Moq, in-memory DbContext, connection-string parsing). Integration coverage: discount rounding, fee snapshot immutability,
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
-**cross-day reversal reporting at the original branch**, **byte-for-byte payment immutability**, and
-the **branch due report**. Plus 13 Vitest unit tests for Dhaka-time conversion, course-wise discount allocation and the program course draft (run with `npm test`).
+**cross-day reversal reporting at the original branch**, **byte-for-byte payment immutability**,
+the **branch due report**, **idempotent payment replay** and **receipt reprint**.
+Plus 13 Vitest unit tests for Dhaka-time conversion, course-wise discount allocation and the program course draft.
 
-Run them (requires the .NET 10 SDK / Node 22 on the host; the app itself only needs Docker):
+### Run the tests with Docker only (recommended, same command on every OS)
 
 ```bash
-# backend integration + unit tests (PostgreSQL must be reachable)
+docker compose -f docker-compose.test.yml run --rm backend-tests
+docker compose -f docker-compose.test.yml run --rm frontend-tests
+docker compose -f docker-compose.test.yml down -v
+```
+
+No .NET SDK, Node or PostgreSQL is needed on the host for this.
+
+### Or run them on the host
+
+Requires the **.NET 10 SDK**, **Node 22** and a reachable PostgreSQL (Redis is not needed).
+Start a database if you do not have one: `docker run --rm -d --name ledger-test-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_USER=postgres -e POSTGRES_DB=ledger -p 5432:5432 postgres:16.15-alpine`.
+
+Backend (the env-var syntax differs per shell):
+
+```bash
+# Linux / macOS (bash, zsh)
 cd backend
 DATABASE_URL=postgres://postgres:postgres@localhost:5432/ledger dotnet test tests/Ledger.Tests.csproj
+```
 
-# frontend unit tests
+```powershell
+# Windows PowerShell
+cd backend
+$env:DATABASE_URL="postgres://postgres:postgres@localhost:5432/ledger"
+dotnet test tests/Ledger.Tests.csproj
+```
+
+```bat
+:: Windows CMD
+cd backend
+set DATABASE_URL=postgres://postgres:postgres@localhost:5432/ledger
+dotnet test tests/Ledger.Tests.csproj
+```
+
+Frontend (same on every OS):
+
+```bash
 cd frontend
 npm install
 npm test
 ```
 
-Test config: `DATABASE_URL` must point to an empty-ish Postgres (the fixture applies migrations and
-clears tables). Redis is optional — the app degrades gracefully. Existing local databases are
-upgraded by the included migrations (`DropPaymentIsReversedFlag`, `StudentsTable`, `PaymentIdempotencyKey`);
-no `down -v` is required.
+Test config: the database must be empty-ish (the fixture applies migrations and clears tables).
+Existing local databases are upgraded by the included migrations (`DropPaymentIsReversedFlag`,
+`StudentsTable`, `PaymentIdempotencyKey`); no `down -v` is required.
 
 ## Load test
+
+Needs **Node 22 on the host** and the app already running (there is no cross-platform way to reach
+the backend from a container on Docker Desktop, so this one is not a Docker command):
 
 ```bash
 node loadtest/loadtest.js http://localhost:8080
@@ -141,6 +198,7 @@ frontend/
       cashier/    admission, students, student details, daily collection
       admin/      admin page + its own components (forms, program list)
 loadtest/       load test script
+docker-compose.test.yml  OS-independent test runner (Docker only)
 scripts/        backup.sh, restore.sh
 OPERATIONS.md   production runbook (deploy, backup, monitoring, incidents)
 DECISIONS.md    assumptions, trade-offs, production changes

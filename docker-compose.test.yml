@@ -1,0 +1,36 @@
+# OS-independent test runner: needs only Docker + Compose.
+#   docker compose -f docker-compose.test.yml run --rm backend-tests
+#   docker compose -f docker-compose.test.yml run --rm frontend-tests
+#   docker compose -f docker-compose.test.yml down -v
+services:
+  test-db:
+    image: postgres:16.15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ledger
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ledger"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  backend-tests:
+    image: mcr.microsoft.com/dotnet/sdk:10.0.403
+    working_dir: /work
+    volumes:
+      - ./backend:/src:ro
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@test-db:5432/ledger
+    depends_on:
+      test-db:
+        condition: service_healthy
+    # Copy to a writable layer so build output never lands in the host checkout.
+    command: ["bash", "-lc", "cp -r /src/. /work/ && dotnet test tests/Ledger.Tests.csproj"]
+
+  frontend-tests:
+    image: node:22.23.4-alpine
+    working_dir: /work
+    volumes:
+      - ./frontend:/src:ro
+    command: ["sh", "-lc", "cp -r /src/. /work/ && npm ci && npm test"]
