@@ -109,6 +109,13 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 64. **Reversal reason is trimmed and re-validated** (min 2 chars) after trimming, so `"  a  "` cannot be stored as a one-character reason.
 65. **`VITE_API_URL` is a build-time variable** (Vite inlines it). Docker Compose now defaults it to the configured `BACKEND_PORT`, so changing the backend port keeps the frontend consistent.
 
+## Ninth pass (UI structure)
+
+66. **Admin is a separate route, not a tab.** Routes: `/` admission, `/students` list, `/students/:id` details, `/collection` daily report, `/admin` setup. `react-router-dom` was already a dependency but unused; it is now the navigation model.
+67. **No login, per the brief**, so `/admin` is unprotected. In production it would sit behind authentication/authorization; that remains in the production-changes list.
+68. **Each page owns its form state.** Shared state (selected branch, branches/programs, action lock, banner) lives in one small context. Previously a single shared form object served every tab, so a draft on one screen could leak into another; that class of bug is now impossible.
+69. **SPA routing is served by the Vite preview server**, which falls back to `index.html`; all five routes were checked with HTTP 200 and exercised in a real browser (list → details, admin branch creation, admission with preview), with no console errors.
+
 ## What would change in production
 
 - Real payment gateway with idempotency keys and a reconciliation job.

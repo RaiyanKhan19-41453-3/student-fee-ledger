@@ -1,8 +1,10 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
+import { BrowserRouter } from 'react-router-dom'
 import { MantineProvider, createTheme } from '@mantine/core'
 import '@mantine/core/styles.css'
 import App from './App.jsx'
+import { LedgerProvider } from './context.jsx'
 import './styles.css'
 
 const theme = createTheme({ primaryColor: 'blue', defaultRadius: 'md' })
@@ -31,7 +33,11 @@ class ErrorBoundary extends React.Component {
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <MantineProvider theme={theme} defaultColorScheme="light">
-      <ErrorBoundary><App /></ErrorBoundary>
+      <ErrorBoundary>
+        <BrowserRouter>
+          <LedgerProvider><App /></LedgerProvider>
+        </BrowserRouter>
+      </ErrorBoundary>
     </MantineProvider>
   </React.StrictMode>
 )

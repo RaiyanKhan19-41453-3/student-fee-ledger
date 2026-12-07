@@ -54,6 +54,7 @@ All decisions were checked against the visual PDF and verified by running the ap
 | **Eighth pass:** model-validation 400s used a different JSON shape from all other errors. | Normalized to `{ error, message }`. |
 | **Eighth pass:** a reversal reason like `"  a  "` passed the DTO's length check. | Trimmed and re-validated in the service. |
 | **Ninth pass (author feedback):** creating a program required typing comma-separated course names and fees, which is error-prone. | Replaced with a draft course list (add / edit / remove rows before saving), validated by a pure `draftToCourses` helper with 4 unit tests; verified in the browser. |
+| **Tenth pass (author feedback):** the admin setup lived in a tab of the cashier dashboard, and the whole app shared one form object across screens. | Split into React Router pages (`/`, `/students`, `/students/:id`, `/collection`, `/admin`) with per-page form state and a small shared context; all routes browser-tested. |
 | **Seventh audit:** the lower bound added to `receivedAt` in round six rejected legitimate entries (minute-precision times just before enrollment, payments taken before admission was recorded). | Re-read the brief (only the future is forbidden) and removed the bound; policy documented instead of enforced. |
 
 ## Verification performed

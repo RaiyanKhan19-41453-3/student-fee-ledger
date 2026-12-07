@@ -19,13 +19,15 @@ Only Docker is required. Database and Redis connections are environment variable
 
 ## Screens
 
-| Screen | What you can do |
-|---|---|
-| Admission | Enter student name/mobile, program, courses, discount % → see course-wise fee, discount, payable |
-| Student list | Search by name or mobile; see payable / collected / due |
-| Student details | Fee breakdown, payment history with receipts, "Take money" form (amount + optional time), Reverse button |
-| Daily collection | Pick a Dhaka day → collected, reversed, net, with rows; branch due report by program |
-| Setup (admin) | Create branches, programs with courses, change course fees |
+| Route | Screen | What you can do |
+|---|---|---|
+| `/` | Admission | Enter student name/mobile, program, courses, discount % → see course-wise fee, discount, payable |
+| `/students` | Student list | Search by name or mobile; see payable / collected / due |
+| `/students/:id` | Student details | Fee breakdown, payment history with receipts, "Take money" form (amount + optional time), Reverse button with a required reason |
+| `/collection` | Daily collection | Pick a Dhaka day → collected, reversed, net, with rows; branch due report by program |
+| `/admin` | Admin setup | Create branches, programs with a draft course list, change course fees |
+
+The admin area is a separate route (`/admin`), not a tab in the cashier dashboard. There is **no login** (per the brief), so it is unprotected here; a real deployment would put auth in front of it.
 
 ## API (exact contract from the brief)
 
@@ -103,7 +105,7 @@ backend/
   Dtos/         request/response records
   Middleware/   ExceptionHandlingMiddleware
   tests/        17 integration + 10 unit cases
-frontend/       React 18 + Mantine pages
+frontend/       React 18 + Mantine + React Router pages
 loadtest/       load test script
 DECISIONS.md    assumptions, trade-offs, production changes
 AI_USAGE.md     AI assistance disclosure
