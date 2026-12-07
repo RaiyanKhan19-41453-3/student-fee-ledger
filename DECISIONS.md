@@ -146,6 +146,10 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 90. **The test branch-code allocator wraps inside 10..99** instead of eventually producing a 3-digit code as tests are added.
 91. **A direct test proves a reversed receipt number is never reused:** pay → reverse → pay again yields the next sequence number, not the old one.
 
+92. **Cache invalidations lost during a Redis outage are repaired on reconnect.** If Redis is down, writes still succeed but their cache invalidation is skipped; the multiplexer's `ConnectionRestored` event now flushes the `branches:`/`programs:` prefixes so stale setup data is never served. Verified: a branch created while Redis was stopped appears immediately after Redis returns (it did not before the fix).
+93. **Multi-instance operation was verified, not just claimed:** a second backend instance shared the same PostgreSQL/Redis while the load test generated events. The outbox showed every event dispatched exactly once (813 × Attempts=1, 0 unpublished, 0 duplicates).
+94. **Mixed payment/reversal stress:** 10 payments, then 10 reversals + 10 payments concurrently on one student. All 201, no 500s, unique receipts, and `paid + due = payable` held.
+
 ## What would change in production
 
 - Real payment gateway integration with settlement reconciliation (server-side idempotency already exists, item 73).

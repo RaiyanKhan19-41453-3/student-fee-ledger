@@ -56,6 +56,9 @@ produces **no new findings**.
 | Security | CORS allowed any origin | Configurable allowlist (`CORS_ORIGINS`), localhost by default | Foreign origin gets no header; browser still works |
 | Report | Cached collection reports could go stale: a read racing a payment commit re-populates the cache after invalidation | Removed report caching; setup data is still cached | Race analysis; probe and load test re-run |
 | Docs | Payment branch transport, reversal timestamp source and payment-at-any-branch were undocumented; the receipt route was missing from the screens table | Added to DECISIONS/README | Re-read against the controller and service |
+| Cache | After a Redis outage, setup cache stayed stale because invalidations issued while Redis was down were lost | Flush own cache prefixes on `ConnectionRestored` | A branch created during an outage was visible after reconnect (it was not before the fix) |
+| Ops | Multi-instance outbox was claimed but never exercised | Ran a second backend instance during the load test | 813 events, all Attempts=1, 0 unpublished, 0 duplicates |
+| Ops | Mixed payment/reversal concurrency was untested | Stress script on one student | 30 × 201, 0 × 500, unique receipts, paid+due=payable |
 | Search | `ILIKE` is rendered with `ESCAPE ''`, so literal `%`/`_` could never match | Switched to `lower + strpos`; added a wildcard test | SQL captured from the running API |
 | Tests | The branch-code allocator would exceed 2 digits as tests are added | Wrapped inside 10..99 | Code review |
 | Tests | "A reversed receipt is never reused" had no direct test | Added pay → reverse → pay | 37/37 tests |

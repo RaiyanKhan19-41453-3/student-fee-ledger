@@ -43,6 +43,17 @@ public sealed class CacheService : ICacheService
             options.ConnectRetry = 1;
             options.AsyncTimeout = 500;
             _redis = ConnectionMultiplexer.Connect(options);
+            // Invalidations that happen while Redis is down are lost. After a
+            // reconnect, drop our keys so stale setup data can never be served.
+            _redis.ConnectionRestored += (_, _) => _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await InvalidateAsync("branches:");
+                    await InvalidateAsync("programs:");
+                }
+                catch (Exception ex) { _logger.LogDebug(ex, "post-reconnect cache flush failed"); }
+            });
         }
         catch (Exception ex)
         {

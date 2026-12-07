@@ -26,6 +26,7 @@ running the app and the test suites.
 | A lower bound on `receivedAt` rejected legitimate minute-precision entries | Re-read the brief (only the future is forbidden) and removed it |
 | A null element in a course list caused a 500 | Live JSON probe; explicit validation returns 400 |
 | `collections?date=0001-01-01` crashed on a `DateTime` underflow | Live probe; the day range is clamped at the `DateTime` bounds |
+| A Redis outage left the setup cache stale after reconnect (invalidations were lost) | Reproduced by creating a branch while Redis was down; flush on `ConnectionRestored` verified |
 
 ## Verification
 
