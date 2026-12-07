@@ -84,7 +84,7 @@ back-to-back load tests.
 
 ## Verification snapshot
 
-- 35/35 backend tests (25 real-PostgreSQL integration + 10 unit), 13/13 frontend tests
+- 37/37 backend tests (27 real-PostgreSQL integration + 10 unit), 13/13 frontend tests
 - 47/47 live edge-probe checks on a fresh database
 - Load test: 100 created / 900 × 422 / 0 errors / 0 receipt gaps / 0 duplicates
 - Migrations verified up, down to zero, and up again
