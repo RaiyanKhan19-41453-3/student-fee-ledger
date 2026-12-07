@@ -18,7 +18,10 @@ builder.Services.AddDbContext<LedgerDbContext>(o => o.UseNpgsql(conn));
 // set CORS_ORIGINS (comma separated) for a deployed frontend.
 var corsOrigins = (Environment.GetEnvironmentVariable("CORS_ORIGINS")
                    ?? builder.Configuration["Cors:AllowedOrigins"] ?? "")
-    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+    // Browsers send an origin without a trailing slash; normalize so a copied
+    // URL like "https://app.example.com/" still matches.
+    .Select(o => o.TrimEnd('/')).ToArray();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
     p.SetIsOriginAllowed(origin =>
         corsOrigins.Length > 0
