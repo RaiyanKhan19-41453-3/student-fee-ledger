@@ -64,7 +64,7 @@ All decisions were checked against the visual PDF and verified by running the ap
 - Read all 4 PDF pages as rendered images to confirm the rules (text extraction was cross-checked).
 - `docker compose up --build` and a full browser walkthrough: setup → admission → payment → reversal → collection report.
 - UI bug found in walkthrough: student detail initially showed wrong paid/due (fixed before final).
-- Backend: 32/32 tests (22 integration + 10 unit cases), 13/13 frontend unit tests, frontend build, API error codes (400/404/409/422) verified live.
+- Backend: 33/33 tests (23 integration + 10 unit cases), 13/13 frontend unit tests, frontend build, API error codes (400/404/409/422) verified live.
 - Third audit: a 53-check edge-case probe (validation, receipts, concurrency-adjacent paths, cross-day reports, 404/409/422) passed completely, plus a fresh `docker compose down -v && up --build` and a browser re-test of branch creation, admission preview, reversal reason and double-click.
 - Fourth audit: race probes (12 parallel duplicate requests), cached-vs-DB timestamp comparison, duplicate course names, CI restore review, and a full re-run on a fresh database: 53/53 probe checks, 20/20 backend tests, 4/4 frontend tests and the load test (100 created, 900 × 422, 0 errors, no gaps/duplicates).
 - Fifth audit: PostgreSQL lock-semantics review of the outbox, live whitespace-validation probes, browser check of the collection reversal table, and 20/20 backend + 4/4 frontend tests re-run after the changes.

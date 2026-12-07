@@ -21,13 +21,14 @@ async function api(path, opts = {}) {
 
 (async () => {
   const t0 = Date.now();
-  const suffix = Date.now().toString().slice(-6);
+  const stamp = Date.now().toString();          // unique per run, not repeating every ~17 min
+  const suffix = stamp.slice(-6);
 
   // 1 branch with a 2-digit code; codes are unique, so retry on collision
   // with an earlier run instead of failing the whole load test.
   let br, code = 10 + (Number(suffix) % 80);
   for (let attempt = 0; attempt < 80; attempt++, code = code >= 89 ? 10 : code + 1) {
-    br = await api('/branches', { method: 'POST', body: { code: String(code), name: `Load Branch ${suffix}-${attempt}` } });
+    br = await api('/branches', { method: 'POST', body: { code: String(code), name: `Load Branch ${stamp}-${attempt}` } });
     if (br.status === 201) break;
     if (br.status !== 409) throw new Error('branch failed ' + JSON.stringify(br));
   }
@@ -37,7 +38,7 @@ async function api(path, opts = {}) {
 
   // 1 program, 1 course with fee 1000
   const pr = await api('/programs', { method: 'POST', body: {
-    name: 'Load Program ' + suffix, courses: [{ name: 'Course', feeAmount: 1000 }]
+    name: 'Load Program ' + stamp, courses: [{ name: 'Course', feeAmount: 1000 }]
   } });
   if (pr.status !== 201) throw new Error('program failed ' + JSON.stringify(pr));
   const programId = pr.data.id, courseId = pr.data.courses[0].id;
@@ -46,7 +47,8 @@ async function api(path, opts = {}) {
   const students = [];
   for (let i = 0; i < 100; i++) {
     const r = await api('/students', { method: 'POST', body: {
-      studentName: `Load Student ${i}`, mobile: `019${String(suffix)}${String(i).padStart(4, '0')}`,
+      // exactly 20 chars, unique per run
+      studentName: `Load Student ${i}`, mobile: `019${stamp}${String(i).padStart(4, '0')}`,
       branchId, programId, courseIds: [courseId], discountPercent: 0
     } });
     if (r.status !== 201) throw new Error('student failed ' + JSON.stringify(r));

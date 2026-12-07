@@ -561,6 +561,28 @@ public class LedgerTests : IClassFixture<LedgerFixture>
     }
 
     [Fact]
+    public async Task ConcurrentSameKeyForDifferentStudents_OnlyOneWins()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var students = new List<string>();
+        for (var i = 0; i < 6; i++) students.Add(await NewStudentAsync(c, b, p, [c1]));
+        var key = Guid.NewGuid().ToString("N");
+
+        var clients = Enumerable.Range(0, students.Count).Select(_ => Client()).ToArray();
+        var results = await Task.WhenAll(clients.Select((x, i) => PayRawAsync(x, students[i], b, 100, key)));
+
+        Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.Created));
+        Assert.All(results, r => Assert.True(
+            r.StatusCode is HttpStatusCode.Created or HttpStatusCode.Conflict,
+            "unexpected " + r.StatusCode));
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+        Assert.Equal(1, await db.Payments.CountAsync(x => x.IdempotencyKey == key));
+    }
+
+    [Fact]
     public async Task ReceiptReprint_ReturnsAllDetails_And404ForUnknown()
     {
         using var c = Client();
