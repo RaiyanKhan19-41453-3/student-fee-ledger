@@ -115,6 +115,8 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 67. **No login, per the brief**, so `/admin` is unprotected. In production it would sit behind authentication/authorization; that remains in the production-changes list.
 68. **Each page owns its form state.** Shared state (selected branch, branches/programs, action lock, banner) lives in one small context. Previously a single shared form object served every tab, so a draft on one screen could leak into another; that class of bug is now impossible.
 69. **SPA routing is served by the Vite preview server**, which falls back to `index.html`; all five routes were checked with HTTP 200 and exercised in a real browser (list → details, admin branch creation, admission with preview), with no console errors.
+70. **The frontend is organized by responsibility:** `lib/` (pure API/time/money/program helpers and their tests), `context/` (shared branch + setup state), `components/` (header, cashier nav, banners), `pages/cashier/` and `pages/admin/`. The admin area is self-contained: its page and every admin form/list component live under `pages/admin/`, and nothing in it is imported by cashier pages.
+71. **The "Cashier branch" label and branch selector are hidden on `/admin`** (the admin header shows only a back link), because branch selection is a cashier concept.
 
 ## What would change in production
 

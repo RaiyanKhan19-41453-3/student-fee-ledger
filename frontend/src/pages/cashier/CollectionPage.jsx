@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Button, Divider, Group, Paper, Table, Text, TextInput, Title } from '@mantine/core'
-import { apiFetch, bdTime, money } from '../api.js'
-import { dhakaToday } from '../time.js'
-import { useLedger } from '../context.jsx'
+import { apiFetch, bdTime, money } from '../../lib/api.js'
+import { dhakaToday } from '../../lib/time.js'
+import { useLedger } from '../../context/LedgerContext.jsx'
 
 export default function CollectionPage() {
   const { branch, run, busy } = useLedger()

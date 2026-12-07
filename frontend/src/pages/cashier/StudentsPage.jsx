@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Badge, Button, Group, Paper, Table, TextInput } from '@mantine/core'
-import { apiFetch, friendlyMessage, money } from '../api.js'
-import { useLedger } from '../context.jsx'
+import { apiFetch, friendlyMessage, money } from '../../lib/api.js'
+import { useLedger } from '../../context/LedgerContext.jsx'
 
 export default function StudentsPage() {
   const { setErr } = useLedger()

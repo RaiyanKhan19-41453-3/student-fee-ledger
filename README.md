@@ -105,7 +105,14 @@ backend/
   Dtos/         request/response records
   Middleware/   ExceptionHandlingMiddleware
   tests/        17 integration + 10 unit cases
-frontend/       React 18 + Mantine + React Router pages
+frontend/
+  src/
+    lib/          api client, Dhaka time, money/discount, program draft (+ unit tests)
+    context/      shared branch + setup state
+    components/   header, cashier nav, status banners
+    pages/
+      cashier/    admission, students, student details, daily collection
+      admin/      admin page + its own components (forms, program list)
 loadtest/       load test script
 DECISIONS.md    assumptions, trade-offs, production changes
 AI_USAGE.md     AI assistance disclosure

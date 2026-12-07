@@ -2,9 +2,9 @@ import { useState } from 'react'
 import {
   Button, Divider, Group, NumberInput, Paper, Select, Table, Text, TextInput, Title,
 } from '@mantine/core'
-import { apiFetch, money } from '../api.js'
-import { allocateDiscount } from '../money.js'
-import { useLedger } from '../context.jsx'
+import { apiFetch, money } from '../../lib/api.js'
+import { allocateDiscount } from '../../lib/money.js'
+import { useLedger } from '../../context/LedgerContext.jsx'
 
 export default function AdmissionPage() {
   const { branch, programs, run, busy } = useLedger()

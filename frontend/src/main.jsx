@@ -4,7 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { MantineProvider, createTheme } from '@mantine/core'
 import '@mantine/core/styles.css'
 import App from './App.jsx'
-import { LedgerProvider } from './context.jsx'
+import { LedgerProvider } from './context/LedgerContext.jsx'
 import './styles.css'
 
 const theme = createTheme({ primaryColor: 'blue', defaultRadius: 'md' })

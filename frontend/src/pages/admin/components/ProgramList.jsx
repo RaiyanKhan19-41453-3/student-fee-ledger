@@ -1,0 +1,16 @@
+import { Badge, Divider, Group, Paper, Text } from '@mantine/core'
+import { money } from '../../../lib/api.js'
+
+export default function ProgramList({ programs }) {
+  return <>
+    <Divider label="Programs" labelPosition="left" my="lg" />
+    {programs.map(p => (
+      <Paper key={p.id} p="sm" withBorder mb="xs" radius="md">
+        <Text fw={600}>{p.name}</Text>
+        <Group gap="xs">
+          {p.courses.map(c => <Badge key={c.id} variant="light">{c.name}: {money(c.feeAmount)}</Badge>)}
+        </Group>
+      </Paper>
+    ))}
+  </>
+}

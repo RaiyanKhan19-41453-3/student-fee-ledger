@@ -3,9 +3,9 @@ import { Link, useParams } from 'react-router-dom'
 import {
   Badge, Button, Group, NumberInput, Paper, SimpleGrid, Table, Text, TextInput, Title,
 } from '@mantine/core'
-import { apiFetch, bdTime, friendlyMessage, money } from '../api.js'
-import { dhakaLocalToUtc } from '../time.js'
-import { useLedger } from '../context.jsx'
+import { apiFetch, bdTime, friendlyMessage, money } from '../../lib/api.js'
+import { dhakaLocalToUtc } from '../../lib/time.js'
+import { useLedger } from '../../context/LedgerContext.jsx'
 
 export default function StudentDetailsPage() {
   const { studentId } = useParams()
