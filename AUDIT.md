@@ -59,6 +59,7 @@ produces **no new findings**.
 | Cache | After a Redis outage, setup cache stayed stale because invalidations issued while Redis was down were lost | Flush own cache prefixes on `ConnectionRestored` | A branch created during an outage was visible after reconnect (it was not before the fix) |
 | Ops | Multi-instance outbox was claimed but never exercised | Ran a second backend instance during the load test | 813 events, all Attempts=1, 0 unpublished, 0 duplicates |
 | Ops | Mixed payment/reversal concurrency was untested | Stress script on one student | 30 × 201, 0 × 500, unique receipts, paid+due=payable |
+| UI | Whole-Taka money inputs accepted decimals, though the API rejects them | `decimalScale=0` / `allowDecimal={false}`; browser shows `100.5` → `100` |
 | Search | `ILIKE` is rendered with `ESCAPE ''`, so literal `%`/`_` could never match | Switched to `lower + strpos`; added a wildcard test | SQL captured from the running API |
 | Tests | The branch-code allocator would exceed 2 digits as tests are added | Wrapped inside 10..99 | Code review |
 | Tests | "A reversed receipt is never reused" had no direct test | Added pay → reverse → pay | 37/37 tests |

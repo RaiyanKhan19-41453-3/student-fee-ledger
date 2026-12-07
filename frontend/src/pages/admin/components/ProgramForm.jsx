@@ -39,7 +39,7 @@ export default function ProgramForm() {
           <TextInput label={i === 0 ? 'Course name' : undefined} placeholder="Frontend"
             style={{ flex: 2 }} value={row.name}
             onChange={e => updateRow(i, { name: e.target.value })} />
-          <NumberInput label={i === 0 ? 'Fee (Taka)' : undefined} placeholder="5000" min={1}
+          <NumberInput label={i === 0 ? 'Fee (Taka)' : undefined} placeholder="5000" min={1} decimalScale={0} allowDecimal={false}
             style={{ flex: 1 }} value={row.fee}
             onChange={v => updateRow(i, { fee: v })} />
           <ActionIcon color="red" variant="light" size="lg" aria-label="Remove course"

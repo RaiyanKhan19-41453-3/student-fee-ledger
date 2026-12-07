@@ -71,7 +71,7 @@ export default function StudentDetailsPage() {
     <Paper p="md" withBorder radius="md" mb="md">
       <Title order={5} mb="sm">Take money</Title>
       <Group align="flex-end">
-        <NumberInput label="Amount (whole Taka)" min={1} value={form.amount ?? 0}
+        <NumberInput label="Amount (whole Taka)" min={1} decimalScale={0} allowDecimal={false} value={form.amount ?? 0}
           onChange={v => setForm({ ...form, amount: v })} />
         <TextInput type="datetime-local" label="Received at (optional, Dhaka time)" value={form.receivedAt || ''}
           onChange={e => setForm({ ...form, receivedAt: e.target.value })} />

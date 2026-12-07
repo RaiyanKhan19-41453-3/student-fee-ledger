@@ -22,7 +22,7 @@ export default function CourseFeeForm({ programs }) {
       <Select label="Course"
         data={programs.flatMap(p => p.courses.map(c => ({ value: c.id, label: `${c.name} — ${money(c.feeAmount)}` })))}
         value={courseId} onChange={setCourseId} />
-      <NumberInput label="New fee" min={1} mt="sm" value={amount} onChange={setAmount} />
+      <NumberInput label="New fee" min={1} mt="sm" decimalScale={0} allowDecimal={false} value={amount} onChange={setAmount} />
       <Button mt="sm" loading={busy} disabled={!courseId || !amount} onClick={updateFee}>Update</Button>
     </Paper>
   )
