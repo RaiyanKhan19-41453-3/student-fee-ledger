@@ -183,6 +183,8 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 
 109. **Student details renders the course-wise fee, discount and payable table** the brief requires there, using the same shared `CourseBreakdown` component as the admission preview (one rounded total split for display only). The payments table shows branch names, not raw ids. `ToResponse` now requires the paid amount explicitly, so an unloaded or reversed-payment sum can no longer be counted as paid by accident.
 
+110. **The backend targets .NET 10** (`net10.0`), which the brief allows (.NET 8 or newer). .NET 10 is an LTS release. It is *not* a zero-change retarget to .NET 8: the project uses EF Core 10 and Npgsql 10 packages, so moving to .NET 8 LTS would also mean downgrading those packages. The choice is documented here rather than claimed as free.
+
 ## What would change in production
 
 - Real payment gateway integration with settlement reconciliation (server-side idempotency already exists, item 73).
@@ -191,4 +193,6 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 - Replace the local outbox drain with a real broker publisher + dead-letter queue.
 - Add authentication/roles (cashier vs admin) - the brief explicitly says no login.
 - Read replicas for collection reports; partition `Payments` by month.
+- For very large student tables, `pg_trgm` GIN indexes on `lower(Name)` and `lower(Mobile)` so substring search stays fast.
+- If historical name spellings must be auditable, a `StudentNameHistory` table instead of updating the master name.
 - Observability: metrics on receipt allocation latency, lock wait time, and outbox backlog; alert on any receipt gap (auditors treat gaps as theft).

@@ -32,7 +32,7 @@ docker compose up --build
 
 Stop with `docker compose down`; add `-v` to also erase the database and Redis data.
 
-Database and Redis connections are environment variables: `DATABASE_URL` (key-value or `postgres://`
+`VITE_API_URL` is a **build-time** variable (Vite inlines it), so rebuild the frontend image to change the API URL. Database and Redis connections are environment variables: `DATABASE_URL` (key-value or `postgres://`
 URI) or `ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__ConnectionString`. Browser origins are an allowlist: localhost/127.0.0.1 by default, or set `CORS_ORIGINS` (comma separated) for a deployed frontend.
 
 **No login** - pick your branch from the dropdown at the top; payments are recorded under it.
