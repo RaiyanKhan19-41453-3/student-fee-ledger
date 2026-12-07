@@ -13,7 +13,7 @@ public interface ILedgerService
     Task<List<ProgramResponse>> GetProgramsAsync();
     Task<ProgramResponse?> UpdateCourseFeeAsync(string courseId, UpdateCourseFeeRequest req);
     Task<EnrollmentResponse> EnrollAsync(CreateEnrollmentRequest req);
-    Task<List<StudentSummaryResponse>> GetStudentsAsync(string? search);
+    Task<(List<StudentSummaryResponse> Items, int Total)> GetStudentsAsync(string? search, int? page = null, int? pageSize = null);
     Task<StudentDetailResponse> GetStudentAsync(string studentId);
     Task<PaymentResult> PayAsync(string studentId, string branchId, CreatePaymentRequest req, string? idempotencyKey = null);
     Task<ReversalResponse> ReverseAsync(string paymentId, CreateReversalRequest req);
@@ -225,20 +225,25 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         return ToResponse(e, 0);   // a brand-new enrollment has no payments
     }
 
-    public async Task<List<StudentSummaryResponse>> GetStudentsAsync(string? search)
+    public async Task<(List<StudentSummaryResponse> Items, int Total)> GetStudentsAsync(
+        string? search, int? page = null, int? pageSize = null)
     {
         var q = db.Enrollments.AsNoTracking().Include(e => e.Student).Include(e => e.TrainingProgram).AsQueryable();
         if (!string.IsNullOrWhiteSpace(search))
         {
-            // Case-insensitive substring match on name OR mobile (partial phone
-            // numbers work). ILIKE is PostgreSQL-specific, which is our database.
             // lower + strpos, not ILIKE: EF renders ILIKE with ESCAPE '', so a
             // literal % or _ in a name/number could never be searched.
             var term = search.Trim().ToLowerInvariant();
             q = q.Where(e => e.Student.Name.ToLower().Contains(term)
                           || e.Student.Mobile.ToLower().Contains(term));
         }
-        var rows = await q.OrderByDescending(e => e.CreatedAt).ToListAsync();   // ALL students, no arbitrary cap
+
+        var total = await q.CountAsync();
+        q = q.OrderByDescending(e => e.CreatedAt);
+        if (page is not null && pageSize is not null)
+            q = q.Skip((page.Value - 1) * pageSize.Value).Take(pageSize.Value);
+
+        var rows = await q.ToListAsync();
         // Only aggregate payments for the students actually returned.
         var ids = rows.Select(e => e.Id).ToList();
         var paidMap = ids.Count == 0 ? new Dictionary<string, long>() : await db.Payments.AsNoTracking()
@@ -246,12 +251,14 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             .GroupBy(p => p.EnrollmentId)
             .Select(g => new { g.Key, Paid = g.Sum(p => p.Amount) })
             .ToDictionaryAsync(x => x.Key, x => x.Paid);
-        return rows.Select(e =>
+
+        var items = rows.Select(e =>
         {
             var paid = paidMap.GetValueOrDefault(e.Id);
             return new StudentSummaryResponse(e.Id, e.Student?.Name ?? "", e.Student?.Mobile ?? "",
                 e.TrainingProgram?.Name ?? "", e.TotalPayable, paid, e.TotalPayable - paid);
         }).ToList();
+        return (items, total);
     }
 
     public async Task<StudentDetailResponse> GetStudentAsync(string studentId)

@@ -37,7 +37,16 @@ public sealed class LedgerController(ILedgerService svc) : ControllerBase
         => StatusCode(201, await svc.EnrollAsync(req));
 
     [HttpGet("/students")]
-    public async Task<IActionResult> Students([FromQuery] string? search) => Ok(await svc.GetStudentsAsync(search));
+    public async Task<IActionResult> Students([FromQuery] string? search,
+        [FromQuery] int? page, [FromQuery] int? pageSize)
+    {
+        if (page is < 1 || pageSize is < 1 or > 200)
+            return BadRequest(new { error = "INVALID_INPUT", message = "page must be >= 1 and pageSize between 1 and 200." });
+        var (items, total) = await svc.GetStudentsAsync(search, page, pageSize);
+        // Same array body as the brief requires; the total is metadata.
+        Response.Headers["X-Total-Count"] = total.ToString();
+        return Ok(items);
+    }
 
     [HttpGet("/students/{studentId}")]
     public async Task<IActionResult> Student(string studentId) => Ok(await svc.GetStudentAsync(studentId));

@@ -43,9 +43,9 @@ export default function AdmissionPage() {
   const previewPayable = previewTotalFee - previewDiscount
   // Warn (do not block) if this person already has an enrollment in this program.
   const mobile = form.mobile?.trim() ?? ''
-  const sameMobileQ = useStudents(mobile, mobile.length >= 6)
+  const sameMobileQ = useStudents(mobile, 1, 5, mobile.length >= 6)
   const duplicates = chosenProgram
-    ? (sameMobileQ.data ?? []).filter(s => s.programName === chosenProgram.name)
+    ? (sameMobileQ.data?.items ?? []).filter(s => s.programName === chosenProgram.name)
     : []
 
   const enroll = useGuardedMutation<Enrollment, EnrollmentInput>({

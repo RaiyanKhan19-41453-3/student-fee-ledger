@@ -38,7 +38,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal, so no event is lost if the process dies. A background `OutboxWorker` claims batches transactionally. In production the publish step would go to **RabbitMQ/Kafka** with retry/backoff and a dead-letter queue; the local worker only marks events dispatched.
 18. **Microservices/cloud-native:** the code is layered Controller → Service → EF Core DbContext with interfaces and DI (DbSets act as repositories and the DbContext as the unit of work), so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
-20. **CI:** GitHub Actions runs backend build + 39 backend tests (28 real-Postgres integration + 11 unit cases) and 24 frontend unit tests (Dhaka time, discount allocation, program draft, branch reconciliation, pagination, shortcuts) + build on every push/PR.
+20. **CI:** GitHub Actions runs backend build + 40 backend tests (29 real-Postgres integration + 11 unit cases) and 24 frontend unit tests (Dhaka time, discount allocation, program draft, branch reconciliation, pagination, shortcuts) + build on every push/PR.
 
 ## Bonuses delivered
 
@@ -64,7 +64,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 34. **Redis connection is a singleton.** `ConnectionMultiplexer` is thread-safe; registering the cache service as scoped reconnected to Redis on every request.
 35. **UI fixes found by real browser testing:** the Setup branch form now posts the field names the API expects; the admission preview is actually rendered after Save; a reversal reason is required before the Reverse button enables; a stale localStorage branch is replaced by a real one after a DB reset.
 36. **Date parsing is culture-invariant** on both the controller and the service.
-37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 39 backend tests, 24 frontend unit tests, 2 Playwright browser tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
+37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 40 backend tests, 24 frontend unit tests, 2 Playwright browser tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
 
 ## Fourth audit (another actual re-check)
 
@@ -173,10 +173,10 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 
 ## Fifteenth pass (P2, P3 and pagination)
 
-102. **Client-side pagination** on the student list (20 per page), payment history (10), collection payments and reversals (20), and the admin program list (10). The pure `paginate` function is unit-tested.
+102. **Pagination:** server-side on the student list (20 per page, via `page`/`pageSize` and the `X-Total-Count` header), client-side on payment history (10), collection payments and reversals (20), and the admin program list (10). The pure `paginate` function is unit-tested.
 103. **Accessibility and feedback:** banner messages are `aria-live` regions, loading and empty states are explicit, and the receipt reprint field submits with Enter.
 104. **Duplicate admission warning:** if that mobile already has an enrollment in the selected program, the admission screen warns before saving. It does not block, because the API deliberately allows a second enrollment.
-105. **Returning student hint:** the student list flags repeated mobile numbers with an enrollment count.
+105. **Returning student hint:** the student list flagged repeated mobile numbers, but it was dropped when the list moved to server-side paging (the count would only be page-local and misleading). A mobile search still shows every enrollment for that number.
 106. **Dashboard (`/dashboard`):** today's collected, reversed and net per branch plus totals, built from the existing collection endpoint per branch (no new API).
 107. **Keyboard shortcuts:** `Alt+1` to `Alt+5` navigate to admission, students, collection, dashboard and admin. The mapping is data and is unit-tested.
 108. **Bengali localization was deliberately not implemented.** The brief does not require it, and unreviewed machine-style Bengali across a money UI is a liability. The right next step is a reviewed dictionary using the client's own terminology. The UI stays English, and the brief itself mixes English technical terms.
@@ -196,6 +196,8 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 
 116. **Outbox scaling:** the claim query uses a partial index `(CreatedAt) WHERE Published = false` instead of an index on the boolean, and published events are purged after 7 days (checked hourly). Verified live: an 8-day-old published event was deleted on the next cleanup, a fresh event was dispatched once and kept, with zero unpublished or duplicate rows.
 117. **Paid aggregates are scoped per request:** the student list and the branch due report aggregate payments only for the enrollment IDs they return, instead of every payment in the system.
+
+118. **Server-side pagination is the real one, not just UI slicing.** `GET /students` accepts optional `page` and `pageSize` (1..200), applies the search filter, count, order, `Skip`/`Take` in SQL, and returns the same array body with an `X-Total-Count` header (exposed through CORS). Without the parameters it returns everything, so the brief's contract is unchanged. The React list drives it page by page (verified: 306 students, 16 pages, Next requested `page=2&pageSize=20`).
 
 ## What would change in production
 

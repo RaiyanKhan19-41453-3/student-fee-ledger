@@ -1,7 +1,9 @@
 import { Button, Group, Text } from '@mantine/core'
 import type { PageResult } from '../lib/pagination'
 
-export default function Pager<T>({ page, pageCount, total, from, to, setPage }: PageResult<T> & { setPage: (page: number) => void }) {
+type PagerProps = Omit<PageResult<unknown>, 'items'> & { setPage: (page: number) => void }
+
+export default function Pager({ page, pageCount, total, from, to, setPage }: PagerProps) {
   if (total === 0 || pageCount <= 1) return null
   return (
     <Group justify="space-between" px="xs" py={6}>

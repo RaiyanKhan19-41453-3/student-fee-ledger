@@ -69,7 +69,12 @@ export interface ApiOptions {
   idempotencyKey?: string
 }
 
-export async function apiFetch<T>(path: string, { method = 'GET', body, branchId, idempotencyKey }: ApiOptions = {}): Promise<T> {
+export interface ApiResponse<T> {
+  data: T
+  headers: Headers
+}
+
+async function request<T>(path: string, { method = 'GET', body, branchId, idempotencyKey }: ApiOptions = {}): Promise<ApiResponse<T>> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (branchId) headers['X-Branch-Id'] = branchId
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
@@ -82,12 +87,20 @@ export async function apiFetch<T>(path: string, { method = 'GET', body, branchId
   } catch {
     throw new ApiError('Network error', 'NETWORK')
   }
-  if (res.status === 204) return null as T
+  if (res.status === 204) return { data: null as T, headers: res.headers }
   const text = await res.text()
   let data: unknown = null
   try { data = text ? JSON.parse(text) : null } catch { data = null }
   if (!res.ok) throw extractError(data as ErrorBody | null, res.status)
-  return data as T
+  return { data: data as T, headers: res.headers }
+}
+
+export async function apiFetch<T>(path: string, opts: ApiOptions = {}): Promise<T> {
+  return (await request<T>(path, opts)).data
+}
+
+export async function apiFetchWithHeaders<T>(path: string, opts: ApiOptions = {}): Promise<ApiResponse<T>> {
+  return request<T>(path, opts)
 }
 
 export const newIdempotencyKey = (): string =>

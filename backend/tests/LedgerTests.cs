@@ -440,6 +440,36 @@ public class LedgerTests : IClassFixture<LedgerFixture>
     }
 
     [Fact]
+    public async Task StudentListPaging_SlicesAndReportsTotal()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        for (var i = 0; i < 5; i++)
+        {
+            var r = await c.PostAsJsonAsync("/students", new
+            {
+                studentName = $"Paged {i}", mobile = $"018{DateTime.UtcNow.Ticks % 10000000}{i}",
+                branchId = b, programId = p, courseIds = new[] { c1 }, discountPercent = 0
+            });
+            Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        }
+
+        var page2 = await c.GetAsync("/students?page=2&pageSize=2");
+        Assert.Equal(HttpStatusCode.OK, page2.StatusCode);
+        Assert.Equal("5", page2.Headers.GetValues("X-Total-Count").Single());
+        Assert.Equal(2, (await page2.Content.ReadFromJsonAsync<List<StudentSummary>>())!.Count);
+
+        // No paging params keeps the brief's "all students" behavior.
+        var all = await c.GetAsync("/students");
+        Assert.Equal("5", all.Headers.GetValues("X-Total-Count").Single());
+        Assert.Equal(5, (await all.Content.ReadFromJsonAsync<List<StudentSummary>>())!.Count);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.GetAsync("/students?page=0")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.GetAsync("/students?pageSize=1000")).StatusCode);
+    }
+
+    [Fact]
     public async Task ConcurrentAdmissionsOfSameMobile_CreateOneStudentOnly()
     {
         using var c = Client();

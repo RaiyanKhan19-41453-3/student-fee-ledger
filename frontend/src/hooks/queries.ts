@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { apiFetch } from '../lib/api'
+import { apiFetch, apiFetchWithHeaders } from '../lib/api'
 import type {
   Branch, BranchDueReport, CollectionReport, Program, Receipt, StudentDetail, StudentSummary,
 } from '../lib/types'
@@ -21,10 +21,15 @@ export const useBranches = () =>
 export const usePrograms = () =>
   useQuery({ queryKey: queryKeys.programs, queryFn: () => apiFetch<Program[]>('/programs') })
 
-export const useStudents = (search: string, enabled = true) =>
+export const useStudents = (search: string, page = 1, pageSize = 20, enabled = true) =>
   useQuery({
-    queryKey: queryKeys.students(search),
-    queryFn: () => apiFetch<StudentSummary[]>('/students' + (search ? `?search=${encodeURIComponent(search)}` : '')),
+    queryKey: [...queryKeys.students(search), page, pageSize],
+    queryFn: async () => {
+      const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
+      if (search) params.set('search', search)
+      const res = await apiFetchWithHeaders<StudentSummary[]>('/students?' + params.toString())
+      return { items: res.data, total: Number(res.headers.get('X-Total-Count') ?? res.data.length) }
+    },
     placeholderData: keepPreviousData,
     enabled,
   })
