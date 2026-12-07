@@ -1,6 +1,6 @@
 import { Link, useParams } from 'react-router-dom'
 import { Badge, Button, Divider, Group, Paper, Table, Text, Title } from '@mantine/core'
-import { bdTime, money } from '../../lib/api'
+import { ApiError, bdTime, friendlyMessage, money } from '../../lib/api'
 import { useReceipt } from '../../hooks/queries'
 
 /** Printable customer receipt + reprint by receipt number (bonus, read-only). */
@@ -8,7 +8,13 @@ export default function ReceiptPage() {
   const { receiptNo } = useParams<{ receiptNo: string }>()
   const receiptQ = useReceipt(receiptNo)
 
-  if (receiptQ.isError) return <Text c="dimmed">Receipt not found. <Link to="/">Back to the dashboard</Link>.</Text>
+  if (receiptQ.isError) {
+    // A network outage is not a missing receipt.
+    const notFound = receiptQ.error instanceof ApiError && receiptQ.error.status === 404
+    return <Text c="dimmed">
+      {notFound ? 'Receipt not found.' : friendlyMessage(receiptQ.error)} <Link to="/">Back to the dashboard</Link>.
+    </Text>
+  }
   if (!receiptQ.data) return <Text c="dimmed">Loading receipt…</Text>
 
   const r = receiptQ.data

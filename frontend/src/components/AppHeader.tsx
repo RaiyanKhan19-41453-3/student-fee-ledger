@@ -4,6 +4,7 @@ import { Button, Group, Select, Text, Title } from '@mantine/core'
 import { IconWallet } from '@tabler/icons-react'
 import { useLedger } from '../context/LedgerContext'
 import { useBranches } from '../hooks/queries'
+import { reconcileBranch } from '../lib/branch'
 
 /**
  * Top bar. The branch selector is a cashier concept, so it is not shown on
@@ -11,18 +12,19 @@ import { useBranches } from '../hooks/queries'
  */
 export default function AppHeader() {
   const { branch, selectBranch } = useLedger()
-  const { data: branches = [] } = useBranches()
+  const branchesQ = useBranches()
+  const branches = branchesQ.data ?? []
   const { pathname } = useLocation()
   const isAdmin = pathname.startsWith('/admin')
 
-  // Keep the remembered branch valid (DB reset, removed branch, empty list).
+  // Keep the remembered branch valid (DB reset, removed branch, empty list),
+  // but ONLY after a successful load: a temporary server outage must not wipe
+  // the cashier's selection. The rule itself is unit-tested in lib/branch.ts.
   useEffect(() => {
-    if (!branches.length) {
-      if (branch) selectBranch(null)
-      return
-    }
-    if (!branches.some(b => b.id === branch?.id)) selectBranch(branches[0])
-  }, [branches, branch, selectBranch])
+    const decision = reconcileBranch(branch, branches, branchesQ.isSuccess)
+    if (decision.action === 'clear') selectBranch(null)
+    else if (decision.action === 'select') selectBranch(decision.branch)
+  }, [branchesQ.isSuccess, branches, branch, selectBranch])
 
   return (
     <Group h="100%" px="md" justify="space-between">
@@ -35,9 +37,11 @@ export default function AppHeader() {
       ) : (
         <Group>
           <Text size="sm" c="dimmed">Cashier branch</Text>
-          <Select data={branches.map(b => ({ value: b.id, label: `${b.code} — ${b.name}` }))}
-            value={branch?.id ?? null} placeholder="Select branch" w={260}
-            onChange={(v: string | null) => selectBranch(branches.find(x => x.id === v) ?? null)} />
+          {branchesQ.isError
+            ? <Text c="red" size="sm">Cannot load branches</Text>
+            : <Select data={branches.map(b => ({ value: b.id, label: `${b.code} — ${b.name}` }))}
+                value={branch?.id ?? null} placeholder="Select branch" w={260}
+                onChange={(v: string | null) => selectBranch(branches.find(x => x.id === v) ?? null)} />}
           <Button component={Link} to="/admin" variant="light">Admin</Button>
         </Group>
       )}

@@ -38,7 +38,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal, so no event is lost if the process dies. A background `OutboxWorker` claims batches transactionally. In production the publish step would go to **RabbitMQ/Kafka** with retry/backoff and a dead-letter queue; the local worker only marks events dispatched.
 18. **Microservices/cloud-native:** the code is layered Controller → Service → EF Core DbContext with interfaces and DI (DbSets act as repositories and the DbContext as the unit of work), so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
-20. **CI:** GitHub Actions runs backend build + 38 backend tests (28 real-Postgres integration + 10 unit cases) and 13 frontend unit tests (Dhaka time, discount allocation, program draft) + build on every push/PR.
+20. **CI:** GitHub Actions runs backend build + 38 backend tests (28 real-Postgres integration + 10 unit cases) and 17 frontend unit tests (Dhaka time, discount allocation, program draft, branch reconciliation) + build on every push/PR.
 
 ## Bonuses delivered
 
@@ -156,6 +156,9 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 90. **TanStack Query owns server state.** Queries are keyed per resource (`branches`, `programs`, `students`, `student(id)`, `collection(branch,date)`, `dues(branch)`, `receipt(no)`); mutations invalidate the affected keys. Local UI state (drafts, selected branch, banners) stays in React state/context.
 91. **The synchronous double-submit lock remains.** A `useGuardedMutation` wrapper keeps a ref lock around TanStack mutations because `isPending` is still asynchronous state.
 92. **Client errors are not retried.** Only 5xx/network failures retry (twice); 4xx responses fail immediately and keep the friendly-message mapping.
+
+93. **A failed branch load must not clear the cashier's branch.** The TypeScript rewrite initially treated an errored query as "no branches", wiping the remembered selection during a server outage. The rule now lives in a pure, unit-tested helper (`reconcileBranch`): pending or failed loads keep the selection; only a successful empty load clears it.
+94. **Query errors are translated honestly in the UI.** A network outage on the receipt or details page now says "Cannot reach the server" instead of "not found"; a 404 still says not found.
 
 ## What would change in production
 

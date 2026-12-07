@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import {
   Badge, Button, Group, NumberInput, Paper, SimpleGrid, Table, Text, TextInput, Title,
 } from '@mantine/core'
-import { apiFetch, bdTime, friendlyMessage, money, newIdempotencyKey } from '../../lib/api'
+import { ApiError, apiFetch, bdTime, friendlyMessage, money, newIdempotencyKey } from '../../lib/api'
 import { dhakaLocalToUtc } from '../../lib/time'
 import { useLedger } from '../../context/LedgerContext'
 import { queryKeys, useStudent } from '../../hooks/queries'
@@ -54,7 +54,10 @@ export default function StudentDetailsPage() {
   })
 
   if (studentQ.isError) {
-    return <Text c="dimmed">Could not load this student. <Link to="/students">Back to the list</Link>.</Text>
+    const notFound = studentQ.error instanceof ApiError && studentQ.error.status === 404
+    return <Text c="dimmed">
+      {notFound ? 'Could not load this student.' : friendlyMessage(studentQ.error)} <Link to="/students">Back to the list</Link>.
+    </Text>
   }
   if (!studentQ.data) return <Text c="dimmed">Loading student…</Text>
 

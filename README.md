@@ -95,7 +95,7 @@ receipt format/sequence/no gap after failed payment, concurrent payments on one 
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
 **cross-day reversal reporting at the original branch**, **byte-for-byte payment immutability**,
 the **branch due report**, **idempotent payment replay** and **receipt reprint**.
-Plus 13 Vitest unit tests for Dhaka-time conversion, course-wise discount allocation and the program course draft.
+Plus 17 Vitest unit tests for Dhaka-time conversion, course-wise discount allocation and the program course draft.
 
 ### Run the tests with Docker only (recommended, same command on every OS)
 

@@ -88,6 +88,9 @@ back-to-back load tests.
 | Bengali localization, accessibility pass | Optional product work |
 | Rate limiting / WAF | Edge deployment (documented in OPERATIONS.md) |
 
+| UI | After the TS rewrite, a failed branch query was treated as "no branches" and wiped the remembered branch | Pure `reconcileBranch` helper: only a successful empty load clears | Backend stopped: injected branch survives; 4 unit tests |
+| UI | Receipt/details pages said "not found" when the server was unreachable | Distinguish 404 from network/5xx | Backend stopped: "Cannot reach the server…" shown |
+
 ## Verification snapshot
 
 - 38/38 backend tests (28 real-PostgreSQL integration + 10 unit) under UTC, America/New_York and Asia/Dhaka, 13/13 frontend tests
