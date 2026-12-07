@@ -13,7 +13,7 @@ Windows (PowerShell, CMD or WSL):
 |---|---|---|
 | Docker Engine or Docker Desktop, with **Compose v2** | running the app and the tests | `docker compose version` must work |
 | Free ports `8080` and `5173` (configurable) | the app | `BACKEND_PORT`, `FRONTEND_PORT` |
-| Node 22 (optional) | the load test only | `node --version` |
+| Node 22 (optional) | only if you run the load test on the host | `node --version` |
 
 What does **not** work:
 - Docker without the Compose v2 plugin (`docker-compose` v1 is not used).
@@ -147,8 +147,14 @@ Existing local databases are upgraded by the included migrations (`DropPaymentIs
 
 ## Load test
 
-Needs **Node 22 on the host** and the app already running (there is no cross-platform way to reach
-the backend from a container on Docker Desktop, so this one is not a Docker command):
+Same command on every OS, no Node needed — it runs inside the Compose network (the app stack is
+started if it is not already running):
+
+```bash
+docker compose --profile loadtest run --rm loadtest
+```
+
+If you prefer to run it on the host, you need Node 22 and the app running:
 
 ```bash
 node loadtest/loadtest.js http://localhost:8080
@@ -160,7 +166,7 @@ It creates a branch, a program, 100 students, then fires **1,000 full-due paymen
 
 ```json
 {
-  "branchCode": "77",
+  "branchCode": "79",
   "students": 100,
   "paymentsAttempted": 1000,
   "created": 100,
@@ -171,7 +177,7 @@ It creates a branch, a program, 100 students, then fires **1,000 full-due paymen
   "lastReceipt": 100,
   "gaps": 0,
   "duplicates": 0,
-  "wallSeconds": "2.1"
+  "wallSeconds": "2.6"
 }
 ```
 
