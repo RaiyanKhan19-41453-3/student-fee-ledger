@@ -25,7 +25,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 ## Dates & reports (Asia/Dhaka)
 
 12. **Bangladesh is permanently UTC+6 (no DST).** A day boundary is computed as `DateOnly 00:00 − 6h` in UTC — no `TimeZoneInfo`/tzdata dependency, correct regardless of server timezone.
-13. **Collection report** for a Dhaka day = payments whose `receivedAt` falls in that Dhaka day **minus** reversals whose `ReversedAt` falls in that same day, attributed to the **original payment's branch**. This satisfies "reversal counted on the reversal day at the original branch" and "past reports never change" — the historical payment row is untouched; only the reversal day's report shows the negative entry.
+13. **Collection report** for a Dhaka day = payments whose `receivedAt` falls in that Dhaka day **minus** reversals whose `ReversedAt` falls in that same day, attributed to the **original payment's branch**. This satisfies "reversal counted on the reversal day at the original branch" and "a later reversal never rewrites a past report" — the historical payment row is untouched; only the reversal day's report shows the negative entry. (A *new* backdated payment does land on its entered day; see item 47.)
 14. **UI shows all times converted to UTC+6** (`bdTime()` helper), independent of the cashier's computer timezone.
 
 ## Redis usage
@@ -35,8 +35,8 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 
 ## Event-driven production readiness (from the job description)
 
-17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal. A background `OutboxWorker` drains them with retry/backoff semantics. In production this worker publishes to **RabbitMQ/Kafka**; the interface is already shaped for it. This gives at-least-once domain events without a distributed transaction.
-18. **Microservices/cloud-native:** the code is already split into Controller → Service → Repository with interfaces and DI, so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. (Layering: Controller → Service → EF Core DbContext; DbSets are the repositories and the DbContext is the unit of work.) Env-var configuration, health check, Docker images and a CI workflow are in place.
+17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal, so no event is lost if the process dies. A background `OutboxWorker` claims batches transactionally. In production the publish step would go to **RabbitMQ/Kafka** with retry/backoff and a dead-letter queue; the local worker only marks events dispatched.
+18. **Microservices/cloud-native:** the code is layered Controller → Service → EF Core DbContext with interfaces and DI (DbSets act as repositories and the DbContext as the unit of work), so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
 20. **CI/CD:** GitHub Actions runs backend build + 33 backend tests (23 real-Postgres integration + 10 unit cases) and 13 frontend unit tests (Dhaka time, discount allocation, program draft) + build on every push/PR.
 
@@ -53,7 +53,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 26. **All Dhaka-date UI conversions are explicit.** The collection date defaults to `dhakaToday()` (UTC+6 calendar date, not the browser's UTC date). `datetime-local` input is parsed as Dhaka wall-clock components and converted to UTC — using `new Date(value).toISOString()` would have interpreted it in the cashier's PC timezone. Four Vitest tests cover these conversions.
 27. **Double-click protection uses a ref lock, not just a disabled button.** React state updates are asynchronous; two fast clicks could both pass the `busy` check. `actionLock.current` is set synchronously before the async work starts.
 28. **Validation errors are readable.** ASP.NET model binding returns `{ errors: { field: [msg] } }`; the client now extracts the first message and shows it in the alert instead of a raw "Request failed (400)". An error boundary guarantees no blank page on a render failure.
-29. **Outbox draining is multi-instance safe.** `FOR UPDATE SKIP LOCKED` gives each app instance a disjoint batch, so two workers cannot dispatch the same domain event.
+29. **Outbox draining is multi-instance safe** because `FOR UPDATE SKIP LOCKED` gives each app instance a disjoint batch — provided the claim and update run in one transaction, as fixed in item 43.
 30. **No arbitrary 500-student cap** on `/students` — the brief says "সব student" (all students).
 
 ## Third audit (actual re-check, not from memory)
@@ -91,7 +91,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 52. **Cross-branch reversal is allowed.** There is no login or role model (per the brief), so a cashier sitting on branch B can reverse a payment taken at branch A. The collection report always attributes the reversal to the **original payment's branch** and the **day it was reversed**, never to the branch where the reversal was clicked.
 53. **No cashier identity is recorded.** Because the brief requires no login, the audit trail is branch + receipt number + timestamps + reversal reason. Attributing an action to a person would require authentication, which is listed as a production change.
 54. **Enrollment corrections are accepted as impossible through the fixed API.** There is no `PATCH /students`, so a wrong name, discount or course selection cannot be edited. This is deliberate: the ledger is append-only. The workaround is to reverse all non-reversed payments and create a new enrollment (the old receipt numbers stay consumed). Production would add an adjustment/credit-note workflow rather than mutating history.
-55. **Double-click vs server-side idempotency.** The UI prevents rapid double submits with a synchronous ref lock. The API intentionally has no idempotency key: the brief fixes the payment request shape, and a retried request after a network timeout could still create a second payment if due remains. The due check bounds the damage and every payment has a unique receipt. Production would accept an `Idempotency-Key` header backed by a unique index and return the original payment on replay.
+55. **Double-click vs server-side idempotency.** The UI prevents rapid double submits with a synchronous ref lock. Originally the API had no idempotency key; it now accepts an optional `Idempotency-Key` header (item 73), so a retry after a timeout returns the original payment instead of creating a second one. The due check still bounds any damage, and every payment has a unique receipt.
 
 ## Students table (normalization change after review)
 
@@ -111,10 +111,10 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 
 ## Ninth pass (UI structure)
 
-66. **Admin is a separate route, not a tab.** Routes: `/` admission, `/students` list, `/students/:id` details, `/collection` daily report, `/admin` setup. `react-router-dom` was already a dependency but unused; it is now the navigation model.
+66. **Admin is a separate route, not a tab.** Routes: `/` admission, `/students` list, `/students/:studentId` details, `/collection` daily report, `/receipts/:receiptNo` receipt, `/admin` setup. `react-router-dom` was already a dependency but unused; it is now the navigation model.
 67. **No login, per the brief**, so `/admin` is unprotected. In production it would sit behind authentication/authorization; that remains in the production-changes list.
 68. **Each page owns its form state.** Shared state (selected branch, branches/programs, action lock, banner) lives in one small context. Previously a single shared form object served every tab, so a draft on one screen could leak into another; that class of bug is now impossible.
-69. **SPA routing is served by the Vite preview server**, which falls back to `index.html`; all five routes were checked with HTTP 200 and exercised in a real browser (list → details, admin branch creation, admission with preview), with no console errors.
+69. **SPA routing falls back to `index.html`.** It was first served by the Vite preview server, later by nginx (item 75); the routes were checked with HTTP 200 and exercised in a real browser (list → details, admin branch creation, admission with preview, receipt), with no console errors.
 70. **The frontend is organized by responsibility:** `lib/` (pure API/time/money/program helpers and their tests), `context/` (shared branch + setup state), `components/` (header, cashier nav, banners), `pages/cashier/` and `pages/admin/`. The admin area is self-contained: its page and every admin form/list component live under `pages/admin/`, and nothing in it is imported by cashier pages.
 71. **The "Cashier branch" label and branch selector are hidden on `/admin`** (the admin header shows only a back link), because branch selection is a cashier concept.
 

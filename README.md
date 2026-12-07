@@ -13,7 +13,7 @@ docker compose up --build
 - Frontend: http://localhost:5173
 - Backend: http://localhost:8080 — health `/health`, OpenAPI `/openapi/v1.json`
 
-Only Docker is required. Database and Redis connections are environment variables (see compose).
+Only Docker is required. Database and Redis connections are environment variables: `DATABASE_URL` (key-value or `postgres://` URI) or `ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__ConnectionString`.
 
 **No login** — pick your branch from the dropdown at the top; payments are recorded under it.
 
@@ -23,7 +23,7 @@ Only Docker is required. Database and Redis connections are environment variable
 |---|---|---|
 | `/` | Admission | Enter student name/mobile, program, courses, discount % → see course-wise fee, discount, payable |
 | `/students` | Student list | Search by name or mobile; see payable / collected / due |
-| `/students/:id` | Student details | Fee breakdown, payment history with receipts, "Take money" form (amount + optional time), Reverse button with a required reason |
+| `/students/:studentId` | Student details | Fee breakdown, payment history with receipts, "Take money" form (amount + optional time), Reverse button with a required reason |
 | `/collection` | Daily collection | Pick a Dhaka day → collected, reversed, net, with rows; branch due report by program |
 | `/admin` | Admin setup | Create branches, programs with a draft course list, change course fees |
 
@@ -71,11 +71,25 @@ Still required before a real go-live: authentication/roles (the brief forbids a 
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
 **cross-day reversal reporting at the original branch**, **byte-for-byte payment immutability**, and
-the **branch due report**. Plus 9 Vitest unit tests for Dhaka-time conversion and course-wise discount allocation (run with `npm test`).
+the **branch due report**. Plus 13 Vitest unit tests for Dhaka-time conversion, course-wise discount allocation and the program course draft (run with `npm test`).
+
+Run them (requires the .NET 10 SDK / Node 22 on the host; the app itself only needs Docker):
+
+```bash
+# backend integration + unit tests (PostgreSQL must be reachable)
+cd backend
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/ledger dotnet test tests/Ledger.Tests.csproj
+
+# frontend unit tests
+cd frontend
+npm install
+npm test
+```
 
 Test config: `DATABASE_URL` must point to an empty-ish Postgres (the fixture applies migrations and
 clears tables). Redis is optional — the app degrades gracefully. Existing local databases are
-upgraded by the `DropPaymentIsReversedFlag` migration; no `down -v` is required.
+upgraded by the included migrations (`DropPaymentIsReversedFlag`, `StudentsTable`, `PaymentIdempotencyKey`);
+no `down -v` is required.
 
 ## Load test
 
