@@ -95,7 +95,7 @@ codes, XSS attempts, narrow viewports, print media, and the first-run empty-data
 ## Verification snapshot
 
 - 38 backend tests (28 real-PostgreSQL integration plus 10 unit), green under three server timezones.
-- 17 frontend unit tests and 2 Playwright browser tests.
+- 18 frontend unit tests and 2 Playwright browser tests.
 - 47 live edge-probe checks on a fresh database.
 - Load test: 100 created, 900 rejected with 422, 0 errors, 0 receipt gaps, 0 duplicates.
 - Migrations verified up, down to zero, and up again.

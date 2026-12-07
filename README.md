@@ -41,7 +41,7 @@ URI) or `ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__Conne
 
 - `/` - Admission: enter name/mobile, program, courses, discount %, then see course-wise fee, discount and payable.
 - `/students` - Student list: search by name or mobile; see payable, collected and due.
-- `/students/:studentId` - Student details: fee breakdown, payment history with receipts, "Take money" form (amount plus optional time), Reverse button with a required reason.
+- `/students/:studentId` - Student details: fee breakdown, payment history with receipts, "Take money" form (amount plus optional time, Enter submits, full-due shortcut), immediate receipt panel after payment, and a two-step reversal with a required reason.
 - `/collection` - Daily collection: pick a Dhaka day to see collected, reversed and net with rows, reversal rows, receipt reprint, and the branch due report by program.
 - `/receipts/:receiptNo` - Receipt: printable receipt for a payment (also reached from student details and collection rows).
 - `/admin` - Admin setup: create branches, create programs with a draft course list, change course fees.
@@ -92,7 +92,7 @@ receipt format/sequence/no gap after failed payment, concurrent payments on one 
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
 **cross-day reversal reporting at the original branch**, **byte-for-byte payment immutability**,
 the **branch due report**, **idempotent payment replay** and **receipt reprint**.
-Plus 17 Vitest unit tests for Dhaka-time conversion, course-wise discount allocation and the program course draft.
+Plus 18 Vitest unit tests for Dhaka-time conversion, course-wise discount allocation and the program course draft.
 
 ### Run the tests with Docker only (recommended, same command on every OS)
 

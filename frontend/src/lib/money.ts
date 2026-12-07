@@ -1,4 +1,13 @@
 /**
+ * The brief's discount rule, for live previews: round half-up to whole Taka.
+ * Integer arithmetic on hundredths avoids floating-point surprises at .5.
+ */
+export function discountAmount(totalFee: number, percent: number): number {
+  const pctHundredths = Math.round(percent * 100)
+  return Math.floor((totalFee * pctHundredths + 5000) / 10000)
+}
+
+/**
  * Split a single rounded total discount across courses for DISPLAY ONLY.
  *
  * The stored totals (totalFee, discountAmount, totalPayable) are authoritative;

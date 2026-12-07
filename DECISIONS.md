@@ -38,7 +38,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal, so no event is lost if the process dies. A background `OutboxWorker` claims batches transactionally. In production the publish step would go to **RabbitMQ/Kafka** with retry/backoff and a dead-letter queue; the local worker only marks events dispatched.
 18. **Microservices/cloud-native:** the code is layered Controller → Service → EF Core DbContext with interfaces and DI (DbSets act as repositories and the DbContext as the unit of work), so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
-20. **CI:** GitHub Actions runs backend build + 38 backend tests (28 real-Postgres integration + 10 unit cases) and 17 frontend unit tests (Dhaka time, discount allocation, program draft, branch reconciliation) + build on every push/PR.
+20. **CI:** GitHub Actions runs backend build + 38 backend tests (28 real-Postgres integration + 10 unit cases) and 18 frontend unit tests (Dhaka time, discount allocation, program draft, branch reconciliation) + build on every push/PR.
 
 ## Bonuses delivered
 
@@ -64,7 +64,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 34. **Redis connection is a singleton.** `ConnectionMultiplexer` is thread-safe; registering the cache service as scoped reconnected to Redis on every request.
 35. **UI fixes found by real browser testing:** the Setup branch form now posts the field names the API expects; the admission preview is actually rendered after Save; a reversal reason is required before the Reverse button enables; a stale localStorage branch is replaced by a real one after a DB reset.
 36. **Date parsing is culture-invariant** on both the controller and the service.
-37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 38 backend tests, 17 frontend unit tests, 2 Playwright browser tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
+37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 38 backend tests, 18 frontend unit tests, 2 Playwright browser tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
 
 ## Fourth audit (another actual re-check)
 
@@ -162,6 +162,14 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 
 95. **Browser E2E tests are additive** (Playwright). Chromium runs inside the official Playwright container against a disposable Compose project (`-p ledger-e2e`); Playwright starts Vite inside the same container and the backend is reached over the Compose network. No host Node, browser or display is needed, and the main stack is untouched. Two specs cover the cashier and admin flows.
 96. **E2E is not part of CI.** It needs a ~2 GB browser image and a full second stack per run; the unit/integration suites already gate the workflow. The exact command is in the README.
+
+## Fourteenth pass (cashier UX)
+
+97. **Live admission totals before saving:** total fee, half-up discount and payable are shown as courses and discount are chosen. It uses the same integer half-up rule as the server (`discountAmount`), which is unit-tested; the server remains authoritative.
+98. **Immediate receipt after payment:** a success panel shows the receipt number, amount and Dhaka time with a Print button, instead of making the cashier find the row in the table.
+99. **Reversal is two-step:** Reverse reveals Confirm and Cancel; the reason is still required. An accidental single click can no longer reverse money.
+100. **Payment form conveniences:** Enter submits, and "Pay full due" fills the remaining amount.
+101. **Loading and empty states:** the student list shows a loading line, and the admin program list says when it is empty.
 
 ## What would change in production
 

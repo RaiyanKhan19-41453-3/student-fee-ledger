@@ -19,6 +19,7 @@ export default function StudentsPage() {
     </Group>
 
     {studentsQ.isError && <Alert color="red" mb="md">{friendlyMessage(studentsQ.error)}</Alert>}
+    {studentsQ.isPending && <Text c="dimmed" mb="sm">Loading students…</Text>}
 
     <Paper withBorder radius="md">
       <ScrollTable striped highlightOnHover>

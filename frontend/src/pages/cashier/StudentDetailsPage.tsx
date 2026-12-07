@@ -24,6 +24,8 @@ export default function StudentDetailsPage() {
   const studentQ = useStudent(studentId)
   const qc = useQueryClient()
   const [form, setForm] = useState<PaymentForm>({})
+  const [lastPayment, setLastPayment] = useState<Payment | null>(null)
+  const [pendingReverse, setPendingReverse] = useState<string | null>(null)
   // One key per logical payment attempt: a retry after a timeout cannot double-charge.
   const paymentKey = useRef<string | null>(null)
 
@@ -36,20 +38,21 @@ export default function StudentDetailsPage() {
     mutationFn: body => apiFetch<Payment>(`/students/${studentQ.data?.enrollment.id}/payments`, {
       method: 'POST', branchId: branch?.id, idempotencyKey: paymentKey.current ?? undefined, body
     }),
-    onSuccess: () => {
+    onSuccess: payment => {
       paymentKey.current = null
       setForm({})
+      setLastPayment(payment)
       setNotice('Payment recorded.')
       refresh()
     },
     onError: e => setErr(friendlyMessage(e)),
   })
 
-  const reverse = useGuardedMutation<Reversal, string>({
-    mutationFn: paymentId => apiFetch<Reversal>(`/payments/${paymentId}/reversal`, {
-      method: 'POST', body: { reason: form.reason }
+  const reverse = useGuardedMutation<Reversal, { paymentId: string; reason: string }>({
+    mutationFn: ({ paymentId, reason }) => apiFetch<Reversal>(`/payments/${paymentId}/reversal`, {
+      method: 'POST', body: { reason }
     }),
-    onSuccess: () => { setForm({}); setNotice('Payment reversed.'); refresh() },
+    onSuccess: () => { setForm({}); setPendingReverse(null); setNotice('Payment reversed.'); refresh() },
     onError: e => setErr(friendlyMessage(e)),
   })
 
@@ -83,19 +86,37 @@ export default function StudentDetailsPage() {
       <Paper p="sm" withBorder><Text size="xs" c="dimmed">Discount</Text><Text fw={700}>{e.discountPercent}% = {money(e.discountAmount)}</Text></Paper>
     </SimpleGrid>
 
+    {lastPayment && <Paper p="md" withBorder radius="md" mb="md">
+      <Group justify="space-between">
+        <div>
+          <Text fw={600}>Payment recorded · receipt {lastPayment.receiptNo}</Text>
+          <Text size="sm" c="dimmed">{money(lastPayment.amount)} · {bdTime(lastPayment.receivedAt)} (Dhaka)</Text>
+        </div>
+        <Group>
+          <Button component={Link} to={`/receipts/${lastPayment.receiptNo}`}>Print receipt</Button>
+          <Button variant="subtle" onClick={() => setLastPayment(null)}>Dismiss</Button>
+        </Group>
+      </Group>
+    </Paper>}
+
     <Paper p="md" withBorder radius="md" mb="md">
       <Title order={5} mb="sm">Take money</Title>
-      <Group align="flex-end">
-        <NumberInput label="Amount (whole Taka)" min={1} decimalScale={0} allowDecimal={false}
-          value={form.amount ?? 0} onChange={v => setForm({ ...form, amount: v })} />
-        <TextInput type="datetime-local" label="Received at (optional, Dhaka time)"
-          value={form.receivedAt ?? ''} onChange={ev => setForm({ ...form, receivedAt: ev.target.value })} />
-        <Button loading={pay.isPending} disabled={!branch || e.due <= 0 || !form.amount}
-          onClick={() => {
-            paymentKey.current ??= newIdempotencyKey()
-            pay.mutateGuarded({ amount: Number(form.amount), receivedAt: dhakaLocalToUtc(form.receivedAt) })
-          }}>Take money</Button>
-      </Group>
+      <form onSubmit={ev => {
+        ev.preventDefault()
+        if (!branch || e.due <= 0 || !form.amount) return
+        paymentKey.current ??= newIdempotencyKey()
+        pay.mutateGuarded({ amount: Number(form.amount), receivedAt: dhakaLocalToUtc(form.receivedAt) })
+      }}>
+        <Group align="flex-end">
+          <NumberInput label="Amount (whole Taka)" min={1} decimalScale={0} allowDecimal={false}
+            value={form.amount ?? 0} onChange={v => setForm({ ...form, amount: v })} />
+          <TextInput type="datetime-local" label="Received at (optional, Dhaka time)"
+            value={form.receivedAt ?? ''} onChange={ev => setForm({ ...form, receivedAt: ev.target.value })} />
+          <Button type="submit" loading={pay.isPending} disabled={!branch || e.due <= 0 || !form.amount}>Take money</Button>
+          <Button type="button" variant="light" disabled={e.due <= 0}
+            onClick={() => setForm({ ...form, amount: e.due })}>Pay full due ({money(e.due)})</Button>
+        </Group>
+      </form>
     </Paper>
 
     <Title order={5} mb="sm">Payments &amp; reversals</Title>
@@ -121,8 +142,14 @@ export default function StudentDetailsPage() {
             <Table.Td>
               <Group gap="xs">
                 <Button component={Link} to={`/receipts/${p.receiptNo}`} size="xs" variant="subtle">Print</Button>
-                {!p.isReversed && <Button size="xs" variant="light" color="red" loading={reverse.isPending}
-                  disabled={!form.reason?.trim()} onClick={() => reverse.mutateGuarded(p.id)}>Reverse</Button>}
+                {!p.isReversed && (pendingReverse === p.id
+                  ? <>
+                      <Button size="xs" color="red" loading={reverse.isPending} disabled={!form.reason?.trim()}
+                        onClick={() => reverse.mutateGuarded({ paymentId: p.id, reason: form.reason ?? '' })}>Confirm</Button>
+                      <Button size="xs" variant="subtle" onClick={() => setPendingReverse(null)}>Cancel</Button>
+                    </>
+                  : <Button size="xs" variant="light" color="red" disabled={!form.reason?.trim()}
+                      onClick={() => setPendingReverse(p.id)}>Reverse</Button>)}
               </Group>
             </Table.Td>
           </Table.Tr>

@@ -4,7 +4,7 @@ import {
   Alert, Button, Divider, Group, NumberInput, Paper, Select, Table, Text, TextInput, Title,
 } from '@mantine/core'
 import { apiFetch, friendlyMessage, money } from '../../lib/api'
-import { allocateDiscount } from '../../lib/money'
+import { allocateDiscount, discountAmount } from '../../lib/money'
 import { useLedger } from '../../context/LedgerContext'
 import { queryKeys, usePrograms } from '../../hooks/queries'
 import { useGuardedMutation } from '../../hooks/useGuardedMutation'
@@ -36,6 +36,11 @@ export default function AdmissionPage() {
   const [form, setForm] = useState<AdmissionForm>({ discount: 0, courseIds: [] })
   const [preview, setPreview] = useState<Enrollment | null>(null)
   const chosenProgram = programs.find(p => p.id === form.programId)
+  // Live money summary before saving; the server recomputes and is authoritative.
+  const selectedCourses = chosenProgram?.courses.filter(c => form.courseIds.includes(c.id)) ?? []
+  const previewTotalFee = selectedCourses.reduce((a, c) => a + c.feeAmount, 0)
+  const previewDiscount = discountAmount(previewTotalFee, Number(form.discount || 0))
+  const previewPayable = previewTotalFee - previewDiscount
 
   const enroll = useGuardedMutation<Enrollment, EnrollmentInput>({
     mutationFn: body => apiFetch<Enrollment>('/students', { method: 'POST', body }),
@@ -52,6 +57,8 @@ export default function AdmissionPage() {
     <Paper p="md" withBorder radius="md" mb="md">
       <Title order={4} mb="sm">New admission</Title>
       {programsQ.isError && <Alert color="red" mb="sm">{friendlyMessage(programsQ.error)}</Alert>}
+      {!programsQ.isPending && programs.length === 0 &&
+        <Text size="sm" c="dimmed" mb="sm">No programs yet. Create one in Admin first.</Text>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12 }}>
         <TextInput label="Student name" value={form.sname ?? ''}
           onChange={e => setForm({ ...form, sname: e.target.value })} />
@@ -81,6 +88,10 @@ export default function AdmissionPage() {
           ))}
         </Group>
       </>}
+
+      {selectedCourses.length > 0 && <Text mt="sm" fw={500}>
+        Total fee {money(previewTotalFee)} · Discount {Number(form.discount || 0)}% = {money(previewDiscount)} · Payable {money(previewPayable)}
+      </Text>}
 
       <Button mt="md" loading={enroll.isPending}
         disabled={!branch || !form.programId || form.courseIds.length === 0}

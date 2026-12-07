@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { allocateDiscount } from './money.js'
+import { allocateDiscount, discountAmount } from './money.js'
 
 const sum = (a: number[]): number => a.reduce((x, y) => x + y, 0)
+
+describe('half-up discount preview', () => {
+  it('matches the brief examples', () => {
+    expect(discountAmount(1000, 8.75)).toBe(88)   // 87.5 rounds up
+    expect(discountAmount(1001, 50)).toBe(501)    // 500.5 rounds up
+    expect(discountAmount(3000, 15)).toBe(450)
+    expect(discountAmount(1000, 0)).toBe(0)
+    expect(discountAmount(1000, 100)).toBe(1000)
+  })
+})
 
 describe('course-wise discount allocation (display only)', () => {
   it('always sums exactly to the rounded total discount', () => {
