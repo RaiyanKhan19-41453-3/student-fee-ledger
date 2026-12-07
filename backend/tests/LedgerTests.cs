@@ -42,7 +42,9 @@ public class LedgerTests : IClassFixture<LedgerFixture>
     HttpClient Client() => _factory.CreateClient();
 
     static int _code = 10;
-    static string NextCode() => Interlocked.Increment(ref _code).ToString();
+    // Branch codes are exactly 2 digits: wrap inside 10..99 instead of
+    // eventually producing a 3-digit code as more tests are added.
+    static string NextCode() => (10 + (Interlocked.Increment(ref _code) % 90)).ToString("D2");
 
     async Task<string> NewBranchAsync(HttpClient c, string? code = null)
     {
@@ -506,6 +508,52 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         Assert.All(results, r => Assert.True(
             r.StatusCode is HttpStatusCode.Created or HttpStatusCode.Conflict,
             "unexpected " + r.StatusCode));
+    }
+
+    [Fact]
+    public async Task ReversedReceiptNumber_IsNeverReused()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+
+        var first = await PayAsync(c, sid, b, 300);
+        var rev = await c.PostAsJsonAsync($"/payments/{first.Id}/reversal", new { reason = "Mistake" });
+        Assert.Equal(HttpStatusCode.Created, rev.StatusCode);
+
+        var second = await PayAsync(c, sid, b, 300);
+        Assert.NotEqual(first.ReceiptNo, second.ReceiptNo);
+        Assert.Equal(long.Parse(first.ReceiptNo[2..]) + 1, long.Parse(second.ReceiptNo[2..]));
+    }
+
+    [Fact]
+    public async Task StudentSearch_TreatsLikeWildcardsLiterally()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        async Task Admit(string name)
+        {
+            var r = await c.PostAsJsonAsync("/students", new
+            {
+                studentName = name, mobile = "017" + Random.Shared.Next(10000000, 99999999),
+                branchId = b, programId = p, courseIds = new[] { c1 }, discountPercent = 0
+            });
+            Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        }
+
+        await Admit("Under_score Literal");
+        await Admit("UnderXscore Other");
+        var underscore = await c.GetFromJsonAsync<List<StudentSummary>>("/students?search=Under_");
+        Assert.Contains(underscore!, s => s.StudentName == "Under_score Literal");
+        Assert.DoesNotContain(underscore!, s => s.StudentName == "UnderXscore Other");
+
+        await Admit("Percent 100% Literal");
+        await Admit("Percent 100X Other");
+        var percent = await c.GetFromJsonAsync<List<StudentSummary>>("/students?search=100%25");
+        Assert.Contains(percent!, s => s.StudentName == "Percent 100% Literal");
+        Assert.DoesNotContain(percent!, s => s.StudentName == "Percent 100X Other");
     }
 
     // ── idempotency, receipts, health ──

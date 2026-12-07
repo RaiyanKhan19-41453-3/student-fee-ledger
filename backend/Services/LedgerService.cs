@@ -231,9 +231,11 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         {
             // Case-insensitive substring match on name OR mobile (partial phone
             // numbers work). ILIKE is PostgreSQL-specific, which is our database.
-            var term = search.Trim();
-            q = q.Where(e => EF.Functions.ILike(e.Student.Name, $"%{term}%")
-                          || EF.Functions.ILike(e.Student.Mobile, $"%{term}%"));
+            // lower + strpos, not ILIKE: EF renders ILIKE with ESCAPE '', so a
+            // literal % or _ in a name/number could never be searched.
+            var term = search.Trim().ToLowerInvariant();
+            q = q.Where(e => e.Student.Name.ToLower().Contains(term)
+                          || e.Student.Mobile.ToLower().Contains(term));
         }
         var rows = await q.OrderByDescending(e => e.CreatedAt).ToListAsync();   // ALL students, no arbitrary cap
         var paidMap = await db.Payments.AsNoTracking()
