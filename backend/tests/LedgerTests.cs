@@ -486,6 +486,113 @@ public class LedgerTests : IClassFixture<LedgerFixture>
             "unexpected " + r.StatusCode));
     }
 
+    // ── idempotency, receipts, health ──
+    async Task<HttpResponseMessage> PayRawAsync(HttpClient c, string studentId, string branchId, long amount, string? key)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, $"/students/{studentId}/payments")
+        { Content = JsonContent.Create(new { amount }) };
+        req.Headers.Add("X-Branch-Id", branchId);
+        if (key is not null) req.Headers.Add("Idempotency-Key", key);
+        return await c.SendAsync(req);
+    }
+
+    [Fact]
+    public async Task IdempotentPayment_SameKeyReturnsTheOriginalPayment()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        var key = Guid.NewGuid().ToString("N");
+
+        var first = await PayRawAsync(c, sid, b, 100, key);
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        var firstBody = (await first.Content.ReadFromJsonAsync<PaymentResp>())!;
+
+        var retry = await PayRawAsync(c, sid, b, 100, key);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);          // replay, not a new 201
+        var retryBody = (await retry.Content.ReadFromJsonAsync<PaymentResp>())!;
+        Assert.Equal(firstBody.Id, retryBody.Id);
+        Assert.Equal(firstBody.ReceiptNo, retryBody.ReceiptNo);
+
+        var detail = await c.GetFromJsonAsync<Envelope>($"/students/{sid}");
+        Assert.Single(detail!.Payments);
+
+        // a different key is a new operation
+        var other = await PayRawAsync(c, sid, b, 100, Guid.NewGuid().ToString("N"));
+        Assert.Equal(HttpStatusCode.Created, other.StatusCode);
+    }
+
+    [Fact]
+    public async Task IdempotencyKeyReusedForAnotherStudent_IsRejected()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var s1 = await NewStudentAsync(c, b, p, [c1]);
+        var s2 = await NewStudentAsync(c, b, p, [c1]);
+        var key = Guid.NewGuid().ToString("N");
+
+        Assert.Equal(HttpStatusCode.Created, (await PayRawAsync(c, s1, b, 100, key)).StatusCode);
+        var reuse = await PayRawAsync(c, s2, b, 100, key);
+        Assert.Equal(HttpStatusCode.Conflict, reuse.StatusCode);
+    }
+
+    [Fact]
+    public async Task ConcurrentSameIdempotencyKey_CreatesExactlyOnePayment()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        var key = Guid.NewGuid().ToString("N");
+
+        var clients = Enumerable.Range(0, 10).Select(_ => Client()).ToArray();
+        var results = await Task.WhenAll(clients.Select(x => PayRawAsync(x, sid, b, 100, key)));
+
+        Assert.All(results, r => Assert.True(
+            r.StatusCode is HttpStatusCode.Created or HttpStatusCode.OK, "unexpected " + r.StatusCode));
+        Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.Created));
+        var receipts = new List<string>();
+        foreach (var r in results) receipts.Add((await r.Content.ReadFromJsonAsync<PaymentResp>())!.ReceiptNo);
+        Assert.Single(receipts.Distinct());
+        var detail = await c.GetFromJsonAsync<Envelope>($"/students/{sid}");
+        Assert.Single(detail!.Payments);
+    }
+
+    [Fact]
+    public async Task ReceiptReprint_ReturnsAllDetails_And404ForUnknown()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        var pay = await PayAsync(c, sid, b, 250);
+
+        var receipt = await c.GetFromJsonAsync<ReceiptResp>($"/receipts/{pay.ReceiptNo}");
+        Assert.NotNull(receipt);
+        Assert.Equal(pay.ReceiptNo, receipt.ReceiptNo);
+        Assert.Equal(250, receipt.Amount);
+        Assert.Equal(sid, receipt.EnrollmentId);
+        Assert.False(receipt.IsReversed);
+        Assert.False(string.IsNullOrWhiteSpace(receipt.StudentName));
+        Assert.False(string.IsNullOrWhiteSpace(receipt.BranchName));
+
+        var missing = await c.GetAsync("/receipts/9999999999");
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
+    public async Task Health_ReportsDatabaseUp()
+    {
+        using var c = Client();
+        var health = await c.GetFromJsonAsync<HealthResp>("/health");
+        Assert.NotNull(health);
+        Assert.Equal("up", health.Database);
+        // Redis is optional in tests (no server); it must be reported, not crash.
+        Assert.False(string.IsNullOrWhiteSpace(health.Redis));
+    }
+
     // DTOs
     record BranchResp(string Id, string Code, string Name);
     record CourseResp(string Id, string Name, long FeeAmount);
@@ -504,6 +611,10 @@ public class LedgerTests : IClassFixture<LedgerFixture>
     record CollectionRev(string ReceiptNo, string StudentName, long Amount, DateTime ReversedAt, string Reason);
     record ProgramDueRow(string ProgramId, string ProgramName, long Due, int Students);
     record BranchDueResp(string BranchId, string BranchName, long TotalDue, List<ProgramDueRow> ByProgram);
+    record ReceiptResp(string PaymentId, string EnrollmentId, string ReceiptNo, string StudentName,
+        string Mobile, string ProgramName, string BranchName, string BranchCode, long Amount,
+        DateTime ReceivedAt, bool IsReversed, string? ReversalReason, DateTime? ReversedAt);
+    record HealthResp(string Status, string Database, string Redis);
 }
 
 public class LedgerFixture

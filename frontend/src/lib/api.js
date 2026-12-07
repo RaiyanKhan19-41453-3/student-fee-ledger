@@ -38,9 +38,13 @@ function extractError(data, status) {
   return e
 }
 
-export async function apiFetch(path, { method = 'GET', body, branchId } = {}) {
+export const newIdempotencyKey = () =>
+  globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`
+
+export async function apiFetch(path, { method = 'GET', body, branchId, idempotencyKey } = {}) {
   const headers = { 'Content-Type': 'application/json' }
   if (branchId) headers['X-Branch-Id'] = branchId
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
   let res
   try {
     res = await fetch(`${API_BASE}${path}`, {

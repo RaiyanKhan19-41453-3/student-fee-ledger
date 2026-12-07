@@ -78,6 +78,7 @@ public class LedgerDbContext(DbContextOptions<LedgerDbContext> options) : DbCont
             e.HasIndex(x => x.EnrollmentId);
             e.HasIndex(x => new { x.BranchId, x.ReceivedAt });       // daily collection
             e.HasIndex(x => x.ReceiptNo).IsUnique();                 // global uniqueness
+            e.HasIndex(x => x.IdempotencyKey).IsUnique();            // NULLs are multiple in PostgreSQL
             e.HasOne(x => x.Enrollment).WithMany(en => en.Payments)
              .HasForeignKey(x => x.EnrollmentId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Branch).WithMany().HasForeignKey(x => x.BranchId).OnDelete(DeleteBehavior.Restrict);

@@ -41,19 +41,32 @@ The admin area is a separate route (`/admin`), not a tab in the cashier dashboar
 | 6 | POST | `/students` | admission |
 | 7 | GET | `/students` | students with due (`?search=`) |
 | 8 | GET | `/students/{studentId}` | full account |
-| 9 | POST | `/students/{studentId}/payments` | take money (`X-Branch-Id` header) |
+| 9 | POST | `/students/{studentId}/payments` | take money (`X-Branch-Id`; optional `Idempotency-Key`) |
 | 10 | POST | `/payments/{paymentId}/reversal` | reverse payment |
 | 11 | GET | `/branches/{branchId}/collections?date=YYYY-MM-DD` | daily collection |
 | bonus | GET | `/branches/{branchId}/dues` | due by program |
+| bonus | GET | `/receipts/{receiptNo}` | printable receipt / reprint |
 
 Core rules: integer Taka; discount 0–100 with max 2 decimals, rounded half-up; fee snapshots frozen at
 admission; `due = payable − non-reversed payments`; overpayment → **422**; receipts are 10 digits,
 branch-coded, sequential, gap-free and unique even under concurrency; payments immutable, one
 reversal only (409 on second); collection day = Asia/Dhaka (UTC+6) regardless of server timezone.
 
+## Production
+
+This repo also includes what a client deployment needs beyond the assignment:
+
+- **Idempotent payments** — an optional `Idempotency-Key` header; a retry returns the original payment (200) instead of creating a second one.
+- **Printable receipts** — `/receipts/:receiptNo` in the UI, reachable from student details and the collection report, with print-only styling.
+- **Structured logs + correlation id** (`X-Request-Id`), health endpoints reporting PostgreSQL and Redis.
+- **nginx** serving the built SPA as a non-root container (with React Router fallback), and base images pinned to verified versions.
+- **Runbook** in [`OPERATIONS.md`](OPERATIONS.md) plus `scripts/backup.sh` / `scripts/restore.sh`.
+
+Still required before a real go-live: authentication/roles (the brief forbids a login here), TLS, a CORS allowlist, and backups/monitoring per the runbook.
+
 ## Tests
 
-27 backend tests — 17 xUnit integration tests against a real PostgreSQL plus 10 unit cases
+32 backend tests — 22 xUnit integration tests against a real PostgreSQL plus 10 unit cases
 (mocked cache/logger with Moq, in-memory DbContext, connection-string parsing). Integration coverage: discount rounding, fee snapshot immutability,
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
@@ -76,7 +89,7 @@ It creates a branch, a program, 100 students, then fires **1,000 full-due paymen
 
 ```json
 {
-  "branchCode": "72",
+  "branchCode": "25",
   "students": 100,
   "paymentsAttempted": 1000,
   "created": 100,
@@ -87,7 +100,7 @@ It creates a branch, a program, 100 students, then fires **1,000 full-due paymen
   "lastReceipt": 100,
   "gaps": 0,
   "duplicates": 0,
-  "wallSeconds": "3.3"
+  "wallSeconds": "3.0"
 }
 ```
 
@@ -104,7 +117,7 @@ backend/
   Models/       Student, Branch, Counter, TrainingProgram, Course, Enrollment, Payment, Reversal, OutboxEvent
   Dtos/         request/response records
   Middleware/   ExceptionHandlingMiddleware
-  tests/        17 integration + 10 unit cases
+  tests/        22 integration + 10 unit cases
 frontend/
   src/
     lib/          api client, Dhaka time, money/discount, program draft (+ unit tests)

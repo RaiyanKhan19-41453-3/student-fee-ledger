@@ -56,6 +56,7 @@ All decisions were checked against the visual PDF and verified by running the ap
 | **Ninth pass (author feedback):** creating a program required typing comma-separated course names and fees, which is error-prone. | Replaced with a draft course list (add / edit / remove rows before saving), validated by a pure `draftToCourses` helper with 4 unit tests; verified in the browser. |
 | **Tenth pass (author feedback):** the admin setup lived in a tab of the cashier dashboard, and the whole app shared one form object across screens. | Split into React Router pages (`/`, `/students`, `/students/:id`, `/collection`, `/admin`) with per-page form state and a small shared context; all routes browser-tested. |
 | **Eleventh pass (author feedback):** the admin header still showed "Cashier branch", and admin code sat next to cashier code in one file. | Header hides the branch selector on `/admin`; frontend reorganized into `lib/`, `context/`, `components/`, `pages/cashier/`, `pages/admin/` with admin-specific subcomponents; both admin forms re-tested in the browser. |
+| **Twelfth pass:** production hardening was missing (receipt reprint, idempotent retries, Redis health, nginx, runbook). | Implemented all five; idempotency and receipt lookup are covered by integration tests, and the backup was restored into a scratch database to prove it. |
 | **Seventh audit:** the lower bound added to `receivedAt` in round six rejected legitimate entries (minute-precision times just before enrollment, payments taken before admission was recorded). | Re-read the brief (only the future is forbidden) and removed the bound; policy documented instead of enforced. |
 
 ## Verification performed
@@ -63,13 +64,14 @@ All decisions were checked against the visual PDF and verified by running the ap
 - Read all 4 PDF pages as rendered images to confirm the rules (text extraction was cross-checked).
 - `docker compose up --build` and a full browser walkthrough: setup → admission → payment → reversal → collection report.
 - UI bug found in walkthrough: student detail initially showed wrong paid/due (fixed before final).
-- Backend: 27/27 tests (17 integration + 10 unit cases), 9/9 frontend unit tests, frontend build, API error codes (400/404/409/422) verified live.
+- Backend: 32/32 tests (22 integration + 10 unit cases), 13/13 frontend unit tests, frontend build, API error codes (400/404/409/422) verified live.
 - Third audit: a 53-check edge-case probe (validation, receipts, concurrency-adjacent paths, cross-day reports, 404/409/422) passed completely, plus a fresh `docker compose down -v && up --build` and a browser re-test of branch creation, admission preview, reversal reason and double-click.
 - Fourth audit: race probes (12 parallel duplicate requests), cached-vs-DB timestamp comparison, duplicate course names, CI restore review, and a full re-run on a fresh database: 53/53 probe checks, 20/20 backend tests, 4/4 frontend tests and the load test (100 created, 900 × 422, 0 errors, no gaps/duplicates).
 - Fifth audit: PostgreSQL lock-semantics review of the outbox, live whitespace-validation probes, browser check of the collection reversal table, and 20/20 backend + 4/4 frontend tests re-run after the changes.
 - Sixth round: Students table + CourseId FK; migration exercised on a populated database and a fresh one; 24/24 backend tests (including 10 parallel same-mobile admissions) and the load test re-run.
 - Seventh audit: ran the hand-written `Down` migration with real data (Down restored name/mobile and dropped Students; Up rebuilt and relinked it), re-probed the backdating policy, and re-ran 23/23 backend tests and the edge probe.
 - Eighth pass: connection-string resolver verified with a `DATABASE_URL`-only container; Redis degradation measured by test duration; a fresh-volume run gave 47/47 probe checks, 27/27 backend tests, 9/9 frontend tests and a clean load test.
+- Twelfth pass: idempotent payment replay and receipt reprint verified by integration tests; nginx SPA routes and the receipt page checked in the browser; a database dump was restored into a scratch database.
 - Load test: 1,000 payments → 100 created, 900 × 422, no gaps/duplicates in receipt numbers.
 - Second audit of every PDF rule line-by-line, including the cross-day reversal rule and "payment cannot be changed".
 

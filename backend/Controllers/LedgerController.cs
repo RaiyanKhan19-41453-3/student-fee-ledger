@@ -49,7 +49,10 @@ public sealed class LedgerController(ILedgerService svc) : ControllerBase
         var branchId = Request.Headers["X-Branch-Id"].FirstOrDefault();
         if (string.IsNullOrWhiteSpace(branchId))
             return BadRequest(new { error = "MISSING_BRANCH", message = "X-Branch-Id header is required." });
-        return StatusCode(201, await svc.PayAsync(studentId, branchId.Trim(), req));
+        var idempotencyKey = Request.Headers["Idempotency-Key"].FirstOrDefault();
+        var result = await svc.PayAsync(studentId, branchId.Trim(), req, idempotencyKey);
+        // A replay of the same key returns the original payment with 200.
+        return result.Replayed ? Ok(result.Payment) : StatusCode(201, result.Payment);
     }
 
     // 10 reversal
@@ -69,4 +72,8 @@ public sealed class LedgerController(ILedgerService svc) : ControllerBase
     // bonus branch due report
     [HttpGet("/branches/{branchId}/dues")]
     public async Task<IActionResult> BranchDues(string branchId) => Ok(await svc.GetBranchDueAsync(branchId));
+
+    // bonus receipt reprint
+    [HttpGet("/receipts/{receiptNo}")]
+    public async Task<IActionResult> Receipt(string receiptNo) => Ok(await svc.GetReceiptAsync(receiptNo));
 }

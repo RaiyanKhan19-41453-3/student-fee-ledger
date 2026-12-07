@@ -1,0 +1,106 @@
+# Operations Runbook
+
+What a real deployment needs beyond `docker compose up`. The application itself is
+stateless (multiple instances are safe; correctness locks live in PostgreSQL).
+
+## 1. Configuration
+
+| Variable | Used by | Notes |
+|---|---|---|
+| `ConnectionStrings__DefaultConnection` | backend | Highest priority; Npgsql key-value string |
+| `DATABASE_URL` | backend | Fallback; `postgres://` URI or key-value |
+| `Redis__ConnectionString` | backend | Redis endpoint |
+| `REDIS_URL` | backend | Fallback for Redis |
+| `BACKEND_PORT` / `FRONTEND_PORT` | compose | Host ports (8080 / 5173 by default) |
+| `VITE_API_URL` | frontend **build** | Baked in at build time; rebuild the image to change it |
+
+Never commit real credentials. In production use the platform's secret manager or
+injected environment variables; the values in `docker-compose.yml` are local-development only.
+
+## 2. Deploying
+
+1. Build and push images to your registry (tag by git SHA).
+2. Run the backend with production connection strings and `ASPNETCORE_ENVIRONMENT=Production`
+   (JSON logs are emitted in Production).
+3. Put TLS in front (reverse proxy or load balancer). The app itself serves HTTP on 8080.
+4. Restrict CORS to the real frontend origin (currently permissive for the assignment).
+5. Protect `/admin`: the assignment deliberately has **no login**, so before a client
+   deployment put authentication and an admin role in front of that route (or in the API).
+6. Migrations run automatically at backend startup. With several instances this is safe
+   (EF takes a migration lock), but you may prefer a dedicated migration job.
+
+Multiple backend instances are supported: payments/reversals serialize on the student row in
+PostgreSQL, and receipt numbers are allocated under a per-branch row lock. No sticky sessions
+are needed.
+
+## 3. Database
+
+PostgreSQL is the only source of truth. Redis is a cache and may be lost at any time.
+
+### Backups
+
+```bash
+scripts/backup.sh                 # writes backups/ledger-<UTC timestamp>.dump
+BACKUP_DIR=/mnt/backups scripts/backup.sh
+```
+
+- Schedule at least daily; keep 30 days locally plus an off-site copy.
+- For point-in-time recovery enable WAL archiving (e.g. pgBackRest or a managed provider).
+- Redis does not need backups.
+
+### Restore (tested command shape)
+
+```bash
+scripts/restore.sh backups/ledger-20261207T000000Z.dump
+```
+
+The script stops the backend, runs `pg_restore --clean --if-exists`, then starts it again.
+**Rehearse this on a staging copy regularly**; an untested backup is not a backup.
+
+## 4. Monitoring and alerts
+
+Health endpoints:
+
+- `GET /health` → `{ status, database, redis }` (use for dashboards)
+- `GET /health/live` → process liveness
+
+Every request logs one structured line and returns `X-Request-Id`; include it in support tickets.
+
+Alert on:
+
+- 5xx rate and p95 latency
+- `database = down` (page immediately)
+- Redis down (degraded, not paging; the app falls back to PostgreSQL)
+- **Receipt gaps** per branch (auditors treat a gap as possible missing money)
+- Outbox backlog (`Published = false` rows growing)
+- Database lock waits / disk usage / replication lag
+
+## 5. Incident checklist
+
+- **Database down:** the app cannot serve writes; page, fail over, verify `/health`.
+- **Redis down:** no action needed for correctness; requests fall back to the database.
+- **Receipt gap reported:** compare `Counters.LastNumber` with `MAX(receipt)` and the
+  `Payments` rows for that branch; a gap should be impossible because allocation and payment
+  commit together.
+- **Suspected duplicate payment:** look up `IdempotencyKey` (if the client sent one) and the
+  receipt number; reverse the duplicate instead of deleting anything.
+- **Wrong payment:** never edit/delete; use the reversal endpoint with a written reason.
+
+## 6. Capacity
+
+The load test (`loadtest/loadtest.js`) runs 1,000 payment attempts through a 50-worker pool:
+100 succeed, 900 are rejected with 422, zero errors, receipts 1–100 with no gaps or duplicates.
+Scale the stateless backend horizontally; PostgreSQL is the write bottleneck. Use PgBouncer
+and read replicas for reporting as volume grows, and partition `Payments` by month when the
+table gets large.
+
+## 7. Security checklist before go-live
+
+- [ ] Authentication + cashier/admin roles; `/admin` protected
+- [ ] TLS everywhere
+- [ ] CORS allowlist
+- [ ] Secrets in a secret manager, rotated
+- [ ] Rate limiting on public endpoints
+- [ ] Dependency and image scanning
+- [ ] Least-privilege database user (not the superuser used locally)
+- [ ] PII retention policy for student name/mobile

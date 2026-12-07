@@ -1,1 +1,12 @@
 body { margin: 0; }
+
+/* Printing shows only the receipt card. */
+@media print {
+  body * { visibility: hidden; }
+  .receipt-print-area, .receipt-print-area * { visibility: visible; }
+  .receipt-print-area {
+    position: absolute; left: 0; top: 0; width: 100%; max-width: none !important;
+    border: none !important; box-shadow: none !important;
+  }
+  .no-print { display: none !important; }
+}

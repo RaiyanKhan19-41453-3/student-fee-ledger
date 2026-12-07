@@ -6,10 +6,16 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://*:8080");
 
+// Structured JSON logs outside development (correlation id comes from the middleware).
+builder.Logging.ClearProviders();
+if (builder.Environment.IsDevelopment()) builder.Logging.AddConsole();
+else builder.Logging.AddJsonConsole();
+
 var conn = ConnectionStringResolver.Resolve(builder.Configuration);
 builder.Services.AddDbContext<LedgerDbContext>(o => o.UseNpgsql(conn));
 
-builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader()));
+builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
+    p.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader().WithExposedHeaders("X-Request-Id")));
 // Singleton: ConnectionMultiplexer is thread-safe and must NOT be reconnected
 // on every request scope.
 builder.Services.AddSingleton<ICacheService, CacheService>();
@@ -43,12 +49,23 @@ using (var scope = app.Services.CreateScope())
     if (last is not null) throw new InvalidOperationException("Migration failed", last);
 }
 
+app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.MapOpenApi();
 app.UseCors();
 app.MapControllers();
-app.MapGet("/health", async (LedgerDbContext db) =>
-    Results.Ok(new { status = "healthy", database = await db.Database.CanConnectAsync() ? "up" : "down" }));
+app.MapGet("/health", async (LedgerDbContext db, ICacheService cache) =>
+{
+    var database = await db.Database.CanConnectAsync();
+    var redis = await cache.PingAsync();
+    return Results.Ok(new
+    {
+        status = database ? "healthy" : "degraded",
+        database = database ? "up" : "down",
+        redis = redis ? "up" : "down"
+    });
+});
+app.MapGet("/health/live", () => Results.Ok(new { status = "alive" }));
 
 app.Run();
 

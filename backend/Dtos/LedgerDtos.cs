@@ -54,6 +54,14 @@ public record CreateReversalRequest([Required, StringLength(300, MinimumLength =
 
 public record ReversalResponse(string Id, string PaymentId, string Reason, DateTime ReversedAt);
 
+/// <summary>Everything a printable customer receipt needs (bonus endpoint).</summary>
+public record ReceiptResponse(
+    string PaymentId, string EnrollmentId, string ReceiptNo,
+    string StudentName, string Mobile, string ProgramName,
+    string BranchName, string BranchCode,
+    long Amount, DateTime ReceivedAt,
+    bool IsReversed, string? ReversalReason, DateTime? ReversedAt);
+
 public record StudentDetailResponse(
     EnrollmentResponse Enrollment,
     List<PaymentResponse> Payments,

@@ -117,6 +117,9 @@ public class Payment
     public DateTime ReceivedAt { get; set; } = DateTime.UtcNow;  // UTC instant; report day = Asia/Dhaka
     public string ReceiptNo { get; set; } = string.Empty;        // exactly 10 digits
 
+    /// <summary>Optional client-supplied key: the same key never creates a second payment.</summary>
+    public string? IdempotencyKey { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     // Deliberately NO IsReversed column: the Payment row is never mutated.
     // Reversal state is derived solely from the Reversal table.

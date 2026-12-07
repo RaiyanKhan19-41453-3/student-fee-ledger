@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   Badge, Button, Group, NumberInput, Paper, SimpleGrid, Table, Text, TextInput, Title,
 } from '@mantine/core'
-import { apiFetch, bdTime, friendlyMessage, money } from '../../lib/api.js'
+import { apiFetch, bdTime, friendlyMessage, money, newIdempotencyKey } from '../../lib/api.js'
 import { dhakaLocalToUtc } from '../../lib/time.js'
 import { useLedger } from '../../context/LedgerContext.jsx'
 
@@ -13,6 +13,8 @@ export default function StudentDetailsPage() {
   const [detail, setDetail] = useState(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [form, setForm] = useState({})
+  // One key per logical payment attempt: a retry after a timeout cannot double-charge.
+  const paymentKey = useRef(null)
 
   const load = useCallback(async () => {
     setDetail(await apiFetch(`/students/${studentId}`))
@@ -24,14 +26,16 @@ export default function StudentDetailsPage() {
   }, [load, setErr])
 
   async function pay() {
-    await run(async () => {
+    paymentKey.current ??= newIdempotencyKey()
+    const ok = await run(async () => {
       await apiFetch(`/students/${detail.enrollment.id}/payments`, {
-        method: 'POST', branchId: branch?.id,
+        method: 'POST', branchId: branch?.id, idempotencyKey: paymentKey.current,
         body: { amount: Number(form.amount), receivedAt: dhakaLocalToUtc(form.receivedAt) }
       })
       setForm({})
       await load()
     }, 'Payment recorded.')
+    if (ok) paymentKey.current = null
   }
 
   async function reverse(paymentId) {
@@ -88,8 +92,13 @@ export default function StudentDetailsPage() {
             <Table.Td>{p.receiptNo}</Table.Td><Table.Td>{p.branchId}</Table.Td><Table.Td>{money(p.amount)}</Table.Td>
             <Table.Td>{bdTime(p.receivedAt)}</Table.Td>
             <Table.Td><Badge color={p.isReversed ? 'gray' : 'green'}>{p.isReversed ? 'REVERSED' : 'ACTIVE'}</Badge></Table.Td>
-            <Table.Td>{!p.isReversed && <Button size="xs" variant="light" color="red" loading={busy}
-              disabled={!form.reason?.trim()} onClick={() => reverse(p.id)}>Reverse</Button>}</Table.Td>
+            <Table.Td>
+              <Group gap="xs">
+                <Button component={Link} to={`/receipts/${p.receiptNo}`} size="xs" variant="subtle">Print</Button>
+                {!p.isReversed && <Button size="xs" variant="light" color="red" loading={busy}
+                  disabled={!form.reason?.trim()} onClick={() => reverse(p.id)}>Reverse</Button>}
+              </Group>
+            </Table.Td>
           </Table.Tr>
         ))}</Table.Tbody>
       </Table>

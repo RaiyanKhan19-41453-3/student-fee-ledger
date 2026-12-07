@@ -7,6 +7,7 @@ import AdmissionPage from './pages/cashier/AdmissionPage.jsx'
 import StudentsPage from './pages/cashier/StudentsPage.jsx'
 import StudentDetailsPage from './pages/cashier/StudentDetailsPage.jsx'
 import CollectionPage from './pages/cashier/CollectionPage.jsx'
+import ReceiptPage from './pages/cashier/ReceiptPage.jsx'
 import AdminPage from './pages/admin/AdminPage.jsx'
 
 export default function App() {
@@ -21,6 +22,7 @@ export default function App() {
           <Route path="/students" element={<StudentsPage />} />
           <Route path="/students/:studentId" element={<StudentDetailsPage />} />
           <Route path="/collection" element={<CollectionPage />} />
+          <Route path="/receipts/:receiptNo" element={<ReceiptPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="*" element={<Text c="dimmed">Page not found. <Link to="/">Go to the cashier dashboard</Link>.</Text>} />
         </Routes>

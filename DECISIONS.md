@@ -38,7 +38,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal. A background `OutboxWorker` drains them with retry/backoff semantics. In production this worker publishes to **RabbitMQ/Kafka**; the interface is already shaped for it. This gives at-least-once domain events without a distributed transaction.
 18. **Microservices/cloud-native:** the code is already split into Controller → Service → Repository with interfaces and DI, so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. (Layering: Controller → Service → EF Core DbContext; DbSets are the repositories and the DbContext is the unit of work.) Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
-20. **CI/CD:** GitHub Actions runs backend build + 27 backend tests (17 real-Postgres integration + 10 unit cases) and 9 frontend unit tests (Dhaka time + discount allocation) + build on every push/PR.
+20. **CI/CD:** GitHub Actions runs backend build + 32 backend tests (22 real-Postgres integration + 10 unit cases) and 13 frontend unit tests (Dhaka time, discount allocation, program draft) + build on every push/PR.
 
 ## Bonuses delivered
 
@@ -117,6 +117,15 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 69. **SPA routing is served by the Vite preview server**, which falls back to `index.html`; all five routes were checked with HTTP 200 and exercised in a real browser (list → details, admin branch creation, admission with preview), with no console errors.
 70. **The frontend is organized by responsibility:** `lib/` (pure API/time/money/program helpers and their tests), `context/` (shared branch + setup state), `components/` (header, cashier nav, banners), `pages/cashier/` and `pages/admin/`. The admin area is self-contained: its page and every admin form/list component live under `pages/admin/`, and nothing in it is imported by cashier pages.
 71. **The "Cashier branch" label and branch selector are hidden on `/admin`** (the admin header shows only a back link), because branch selection is a cashier concept.
+
+## Production additions kept inside the assignment contract
+
+72. **Receipt reprint is a read-only bonus endpoint** (`GET /receipts/{receiptNo}`), in the same spirit as the bonus due report. The 11 required endpoints are unchanged. The UI renders a print-only receipt reachable from student details and the collection report.
+73. **Payment idempotency is an optional header**, not a new endpoint: `POST /students/{id}/payments` behaves exactly as before when `Idempotency-Key` is absent. With a key, a replay returns the original payment with **200** (not 201), backed by a unique index; reusing a key for another student is **409**. The UI creates one key per attempt and keeps it across retries, so a timeout retry cannot double-charge.
+74. **Observability without changing the API:** `/health` now reports PostgreSQL and Redis, `/health/live` is liveness, every request logs one structured line with an `X-Request-Id` correlation id, and Production emits JSON logs.
+75. **The frontend is served by nginx** (`nginx-unprivileged`, non-root, port 8080) with React Router fallback, instead of the Vite preview server. Base images are pinned to exact version tags that were verified to exist.
+76. **Operations are documented, not hand-waved:** `OPERATIONS.md` covers secrets, TLS, deployment, scaling, monitoring/alerts, incidents and a security checklist; `scripts/backup.sh` and `scripts/restore.sh` are real (the dump was validated and restored into a scratch database).
+77. **No login was added**, because the brief explicitly says none is needed. `/admin` stays unprotected in this assignment; the runbook lists auth/roles as the first go-live requirement.
 
 ## What would change in production
 

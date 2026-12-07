@@ -15,11 +15,15 @@ public interface ILedgerService
     Task<EnrollmentResponse> EnrollAsync(CreateEnrollmentRequest req);
     Task<List<StudentSummaryResponse>> GetStudentsAsync(string? search);
     Task<StudentDetailResponse> GetStudentAsync(string studentId);
-    Task<PaymentResponse> PayAsync(string studentId, string branchId, CreatePaymentRequest req);
+    Task<PaymentResult> PayAsync(string studentId, string branchId, CreatePaymentRequest req, string? idempotencyKey = null);
     Task<ReversalResponse> ReverseAsync(string paymentId, CreateReversalRequest req);
     Task<CollectionResponse> GetCollectionAsync(string branchId, string date);
     Task<BranchDueResponse> GetBranchDueAsync(string branchId);
+    Task<ReceiptResponse> GetReceiptAsync(string receiptNo);
 }
+
+/// <summary>Replayed=true means an Idempotency-Key matched an existing payment (HTTP 200 instead of 201).</summary>
+public record PaymentResult(PaymentResponse Payment, bool Replayed);
 
 public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogger<LedgerService> logger)
     : ILedgerService
@@ -39,6 +43,10 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     // is the real guard, so translate its 23505 into the same 409.
     static bool IsUniqueViolation(DbUpdateException ex) =>
         ex.InnerException is Npgsql.PostgresException { SqlState: "23505" };
+
+    static bool IsUniqueViolationOn(DbUpdateException ex, string constraintPart) =>
+        ex.InnerException is Npgsql.PostgresException { SqlState: "23505" } pg
+        && (pg.ConstraintName?.Contains(constraintPart, StringComparison.OrdinalIgnoreCase) ?? false);
 
     static EnrollmentResponse ToResponse(Enrollment e, long? paidOverride = null)
     {
@@ -250,8 +258,13 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     }
 
     // ── payment: the critical path ───────────────────────────────────────────
-    public async Task<PaymentResponse> PayAsync(string studentId, string branchId, CreatePaymentRequest req)
+    public async Task<PaymentResult> PayAsync(string studentId, string branchId,
+        CreatePaymentRequest req, string? idempotencyKey = null)
     {
+        idempotencyKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim();
+        if (idempotencyKey is { Length: > 100 })
+            throw new ValidationException("Idempotency-Key must be at most 100 characters.");
+
         await using var tx = await db.Database.BeginTransactionAsync();
         try
         {
@@ -259,6 +272,14 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             var locked = await db.Enrollments.FromSqlInterpolated(
                 $"SELECT * FROM \"Enrollments\" WHERE \"Id\" = {studentId} FOR UPDATE").FirstOrDefaultAsync();
             if (locked is null) { await tx.RollbackAsync(); throw new NotFoundException("Student not found."); }
+
+            // A retried request with the same key returns the original payment.
+            if (idempotencyKey is not null)
+            {
+                var replay = await ReplayAsync(idempotencyKey, studentId);
+                if (replay is not null) { await tx.RollbackAsync(); return replay; }
+            }
+
             if (!await db.Branches.AnyAsync(b => b.Id == branchId))
             { await tx.RollbackAsync(); throw new NotFoundException("Branch not found."); }
 
@@ -293,28 +314,68 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             var payment = new Payment
             {
                 Id = NewId("pa_"), EnrollmentId = studentId, BranchId = branchId,
-                Amount = req.Amount, ReceivedAt = receivedAt,
+                Amount = req.Amount, ReceivedAt = receivedAt, IdempotencyKey = idempotencyKey,
                 ReceiptNo = branch.Code + counter.LastNumber.ToString("D8")
             };
             db.Payments.Add(payment);
             await OutboxAsync("PaymentReceived",
                 new { payment.Id, studentId, branchId, payment.Amount, payment.ReceiptNo });
 
-            await db.SaveChangesAsync();   // counter + payment + outbox — all or nothing
+            try
+            {
+                await db.SaveChangesAsync();   // counter + payment + outbox — all or nothing
+            }
+            catch (DbUpdateException ex) when (idempotencyKey is not null && IsUniqueViolationOn(ex, "IdempotencyKey"))
+            {
+                // Same key raced on a different student: discard our allocation and
+                // return the payment that won. The counter increment rolled back too.
+                await tx.RollbackAsync();
+                db.ChangeTracker.Clear();
+                var replay = await ReplayAsync(idempotencyKey, studentId);
+                if (replay is null) throw;
+                return replay;
+            }
             await tx.CommitAsync();
 
             await cache.InvalidateStudentAsync(studentId);
             await cache.InvalidateCollectionAsync(branchId);
             logger.LogInformation("Payment {Receipt} {Amount} for {Student}", payment.ReceiptNo, payment.Amount, studentId);
 
-            return new PaymentResponse(payment.Id, studentId, branchId, payment.Amount,
-                payment.ReceivedAt, payment.ReceiptNo, false);
+            return new PaymentResult(new PaymentResponse(payment.Id, studentId, branchId, payment.Amount,
+                payment.ReceivedAt, payment.ReceiptNo, false), false);
         }
         catch (Exception)
         {
             try { await tx.RollbackAsync(); } catch { }
             throw;
         }
+    }
+
+    async Task<PaymentResult?> ReplayAsync(string key, string studentId)
+    {
+        var existing = await db.Payments.AsNoTracking().FirstOrDefaultAsync(p => p.IdempotencyKey == key);
+        if (existing is null) return null;
+        if (existing.EnrollmentId != studentId)
+            throw new ConflictException("IDEMPOTENCY_KEY_REUSED", "This Idempotency-Key was already used for another student.");
+        var reversed = await db.Reversals.AsNoTracking().AnyAsync(r => r.PaymentId == existing.Id);
+        return new PaymentResult(new PaymentResponse(existing.Id, existing.EnrollmentId, existing.BranchId,
+            existing.Amount, existing.ReceivedAt, existing.ReceiptNo, reversed), true);
+    }
+
+    // ── receipt reprint (bonus, read-only) ───────────────────────────────────
+    public async Task<ReceiptResponse> GetReceiptAsync(string receiptNo)
+    {
+        var p = await db.Payments.AsNoTracking()
+            .Include(x => x.Branch)
+            .Include(x => x.Enrollment).ThenInclude(e => e.Student)
+            .Include(x => x.Enrollment).ThenInclude(e => e.TrainingProgram)
+            .FirstOrDefaultAsync(x => x.ReceiptNo == receiptNo)
+            ?? throw new NotFoundException("Receipt not found.");
+        var rev = await db.Reversals.AsNoTracking().FirstOrDefaultAsync(r => r.PaymentId == p.Id);
+        return new ReceiptResponse(p.Id, p.EnrollmentId, p.ReceiptNo,
+            p.Enrollment.Student.Name, p.Enrollment.Student.Mobile, p.Enrollment.TrainingProgram.Name,
+            p.Branch.Name, p.Branch.Code, p.Amount, p.ReceivedAt,
+            rev is not null, rev?.Reason, rev?.ReversedAt);
     }
 
     // ── reversal: immutable ledger ───────────────────────────────────────────

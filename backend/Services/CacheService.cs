@@ -15,6 +15,7 @@ public interface ICacheService
     Task InvalidateSetupAsync();
     Task InvalidateCollectionAsync(string branchId);
     Task InvalidateStudentAsync(string studentId);
+    Task<bool> PingAsync();
 }
 
 /// <summary>
@@ -98,6 +99,13 @@ public sealed class CacheService : ICacheService
     public Task SetProgramsAsync(List<ProgramResponse> v) => SetAsync("programs:all", v, TimeSpan.FromMinutes(30));
     public Task<CollectionResponse?> GetCollectionAsync(string b, string d) => GetAsync<CollectionResponse>($"collection:{b}:{d}");
     public Task SetCollectionAsync(string b, string d, CollectionResponse v) => SetAsync($"collection:{b}:{d}", v, TimeSpan.FromMinutes(5));
+    public async Task<bool> PingAsync()
+    {
+        if (!Available) return false;
+        try { await Db!.PingAsync(); return true; }
+        catch { return false; }
+    }
+
     public async Task InvalidateSetupAsync()
     {
         await InvalidateAsync("branches:");

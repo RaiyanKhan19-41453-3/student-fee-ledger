@@ -211,6 +211,9 @@ namespace Ledger.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasColumnType("text");
+
                     b.Property<string>("ReceiptNo")
                         .IsRequired()
                         .HasColumnType("text");
@@ -221,6 +224,9 @@ namespace Ledger.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("EnrollmentId");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique();
 
                     b.HasIndex("ReceiptNo")
                         .IsUnique();

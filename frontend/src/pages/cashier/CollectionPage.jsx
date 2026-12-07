@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Button, Divider, Group, Paper, Table, Text, TextInput, Title } from '@mantine/core'
 import { apiFetch, bdTime, money } from '../../lib/api.js'
 import { dhakaToday } from '../../lib/time.js'
@@ -9,6 +10,7 @@ export default function CollectionPage() {
   const [date, setDate] = useState(dhakaToday())
   const [collection, setCollection] = useState(null)
   const [dueReport, setDueReport] = useState(null)
+  const [reprint, setReprint] = useState('')
 
   async function loadCollection() {
     if (!branch) return
@@ -27,6 +29,10 @@ export default function CollectionPage() {
         onChange={e => setDate(e.target.value)} />
       <Button mt="sm" loading={busy} disabled={!branch} onClick={loadCollection}>Load report</Button>
       <Button mt="sm" variant="light" disabled={!branch} onClick={loadDues}>Branch dues</Button>
+      <TextInput label="Reprint receipt" placeholder="10-digit receipt no" value={reprint}
+        onChange={e => setReprint(e.target.value)} />
+      <Button mt="sm" variant="subtle" component={Link} to={`/receipts/${reprint.trim()}`}
+        disabled={!reprint.trim()}>Open receipt</Button>
     </Group>
 
     {collection && <Paper p="md" withBorder radius="md" mb="md">
@@ -35,14 +41,14 @@ export default function CollectionPage() {
       <Divider my="sm" />
       <Table><Table.Thead><Table.Tr><Table.Th>Receipt</Table.Th><Table.Th>Student</Table.Th><Table.Th>Amount</Table.Th><Table.Th>Received</Table.Th></Table.Tr></Table.Thead>
         <Table.Tbody>{collection.payments.map(p => <Table.Tr key={p.receiptNo}>
-          <Table.Td>{p.receiptNo}</Table.Td><Table.Td>{p.studentName}</Table.Td>
+          <Table.Td><Link to={`/receipts/${p.receiptNo}`}>{p.receiptNo}</Link></Table.Td><Table.Td>{p.studentName}</Table.Td>
           <Table.Td>{money(p.amount)}</Table.Td><Table.Td>{bdTime(p.receivedAt)}</Table.Td>
         </Table.Tr>)}</Table.Tbody></Table>
       {collection.reversals.length > 0 && <>
         <Divider my="sm" label="Reversed on this day" labelPosition="left" />
         <Table><Table.Thead><Table.Tr><Table.Th>Receipt</Table.Th><Table.Th>Student</Table.Th><Table.Th>Amount</Table.Th><Table.Th>Reversed</Table.Th><Table.Th>Reason</Table.Th></Table.Tr></Table.Thead>
           <Table.Tbody>{collection.reversals.map(r => <Table.Tr key={r.receiptNo}>
-            <Table.Td>{r.receiptNo}</Table.Td><Table.Td>{r.studentName}</Table.Td><Table.Td>-{money(r.amount)}</Table.Td>
+            <Table.Td><Link to={`/receipts/${r.receiptNo}`}>{r.receiptNo}</Link></Table.Td><Table.Td>{r.studentName}</Table.Td><Table.Td>-{money(r.amount)}</Table.Td>
             <Table.Td>{bdTime(r.reversedAt)}</Table.Td><Table.Td>{r.reason}</Table.Td>
           </Table.Tr>)}</Table.Tbody></Table>
       </>}
