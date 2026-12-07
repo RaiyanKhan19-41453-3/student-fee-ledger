@@ -49,6 +49,8 @@ export default function StudentDetailsPage() {
   if (loadFailed) return <Text c="dimmed">Could not load this student. <Link to="/students">Back to the list</Link>.</Text>
   if (!detail?.enrollment) return <Text c="dimmed">Loading student…</Text>
   const e = detail.enrollment
+  // Show each reversal next to its payment, not just a REVERSED badge.
+  const reversalOf = Object.fromEntries((detail.reversals || []).map(r => [r.paymentId, r]))
 
   return <>
     <Button component={Link} to="/students" variant="subtle" size="xs" mb="sm">← Back to student list</Button>
@@ -91,7 +93,12 @@ export default function StudentDetailsPage() {
           <Table.Tr key={p.id}>
             <Table.Td>{p.receiptNo}</Table.Td><Table.Td>{p.branchId}</Table.Td><Table.Td>{money(p.amount)}</Table.Td>
             <Table.Td>{bdTime(p.receivedAt)}</Table.Td>
-            <Table.Td><Badge color={p.isReversed ? 'gray' : 'green'}>{p.isReversed ? 'REVERSED' : 'ACTIVE'}</Badge></Table.Td>
+            <Table.Td>
+              <Badge color={p.isReversed ? 'gray' : 'green'}>{p.isReversed ? 'REVERSED' : 'ACTIVE'}</Badge>
+              {p.isReversed && reversalOf[p.id] && <Text size="xs" c="dimmed" mt={4}>
+                {bdTime(reversalOf[p.id].reversedAt)} · {reversalOf[p.id].reason}
+              </Text>}
+            </Table.Td>
             <Table.Td>
               <Group gap="xs">
                 <Button component={Link} to={`/receipts/${p.receiptNo}`} size="xs" variant="subtle">Print</Button>

@@ -31,19 +31,19 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 ## Redis usage
 
 15. **Redis caches read-heavy setup data** (`branches:all`, `programs:all`, 30-min TTL) and daily collection reports (5-min TTL). On create/patch/payment/reversal the relevant keys are invalidated.
-16. **Cache is an optimization, never the source of truth.** If Redis is unavailable, `CacheService` logs a warning and the app continues with DB-only reads. Correctness does not depend on the cache.
+16. **Cache is an optimization, never the source of truth.** If Redis is unavailable, cache operations are skipped (fast degradation) and the app continues with DB-only reads. Correctness does not depend on the cache.
 
 ## Event-driven production readiness (from the job description)
 
 17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal, so no event is lost if the process dies. A background `OutboxWorker` claims batches transactionally. In production the publish step would go to **RabbitMQ/Kafka** with retry/backoff and a dead-letter queue; the local worker only marks events dispatched.
 18. **Microservices/cloud-native:** the code is layered Controller → Service → EF Core DbContext with interfaces and DI (DbSets act as repositories and the DbContext as the unit of work), so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
-20. **CI/CD:** GitHub Actions runs backend build + 33 backend tests (23 real-Postgres integration + 10 unit cases) and 13 frontend unit tests (Dhaka time, discount allocation, program draft) + build on every push/PR.
+20. **CI:** GitHub Actions runs backend build + 33 backend tests (23 real-Postgres integration + 10 unit cases) and 13 frontend unit tests (Dhaka time, discount allocation, program draft) + build on every push/PR.
 
 ## Bonuses delivered
 
 21. **Branch due report** `GET /branches/{id}/dues` — total due split by program.
-22. **Own load test** `loadtest/loadtest.js` — 1,000 concurrent payments; results in README.
+22. **Own load test** `loadtest/loadtest.js` — 1,000 payment attempts through a 50-worker concurrent pool; results in README.
 
 ## Corrections found in the second audit (important)
 
@@ -52,7 +52,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 25. **`receivedAt` must carry a timezone.** A bare local DateTime would be interpreted in the *server's* timezone and could land on the wrong Dhaka day. Unspecified-kind values are rejected with a friendly 400; UI sends explicit UTC (`Z`) instants.
 26. **All Dhaka-date UI conversions are explicit.** The collection date defaults to `dhakaToday()` (UTC+6 calendar date, not the browser's UTC date). `datetime-local` input is parsed as Dhaka wall-clock components and converted to UTC — using `new Date(value).toISOString()` would have interpreted it in the cashier's PC timezone. Four Vitest tests cover these conversions.
 27. **Double-click protection uses a ref lock, not just a disabled button.** React state updates are asynchronous; two fast clicks could both pass the `busy` check. `actionLock.current` is set synchronously before the async work starts.
-28. **Validation errors are readable.** ASP.NET model binding returns `{ errors: { field: [msg] } }`; the client now extracts the first message and shows it in the alert instead of a raw "Request failed (400)". An error boundary guarantees no blank page on a render failure.
+28. **Validation errors are readable.** ASP.NET model binding originally returned `{ errors: { field: [msg] } }`; the API now normalizes it to `{ error, message }` (item 63) and the client handles both shapes, showing the first real message in the alert instead of a raw "Request failed (400)". An error boundary guarantees no blank page on a render failure.
 29. **Outbox draining is multi-instance safe** because `FOR UPDATE SKIP LOCKED` gives each app instance a disjoint batch — provided the claim and update run in one transaction, as fixed in item 43.
 30. **No arbitrary 500-student cap** on `/students` — the brief says "সব student" (all students).
 
@@ -129,7 +129,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 
 ## What would change in production
 
-- Real payment gateway with idempotency keys and a reconciliation job.
+- Real payment gateway integration with settlement reconciliation (server-side idempotency already exists, item 73).
 - Move receipts to a dedicated allocation service/table per branch with advisory locks if a single branch exceeds ~1k payments/sec.
 - Object storage for receipts (PDF) instead of returning rows only.
 - Replace the local outbox drain with a real broker publisher + dead-letter queue.
