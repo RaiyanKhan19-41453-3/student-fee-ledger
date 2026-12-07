@@ -1,4 +1,6 @@
 # OS-independent test runner: needs only Docker + Compose.
+# Its own project name keeps its containers/volumes/network away from the app stack.
+name: ledger-tests
 #   docker compose -f docker-compose.test.yml run --rm backend-tests
 #   docker compose -f docker-compose.test.yml run --rm frontend-tests
 #   docker compose -f docker-compose.test.yml down -v
