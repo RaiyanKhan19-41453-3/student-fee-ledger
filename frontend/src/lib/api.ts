@@ -2,7 +2,9 @@ import type { Branch, ErrorBody } from './types'
 
 export { bdTime } from './time'
 
-export const API_BASE: string = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/$/, '')
+// Runtime config (Kubernetes ConfigMap) wins over the build-time value.
+const runtimeApiUrl = typeof window !== 'undefined' ? window.__API_URL__ : undefined
+export const API_BASE: string = (runtimeApiUrl || import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/$/, '')
 
 const BRANCH_KEY = 'ledger.branch'
 

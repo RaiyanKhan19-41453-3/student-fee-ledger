@@ -92,7 +92,21 @@ Scale the stateless backend horizontally; PostgreSQL is the write bottleneck. Us
 and read replicas for reporting as volume grows, and partition `Payments` by month when the
 table gets large.
 
-## 7. Security checklist before go-live
+## 7. Kubernetes or AWS: out of scope, what would change
+
+This assignment ships Docker Compose only. A team deploying to Kubernetes on AWS would make these changes:
+
+- Use RDS PostgreSQL and ElastiCache Redis instead of the Compose containers, setting `DATABASE_URL` and `REDIS_URL`.
+- Push the two images to ECR and reference them from the deployment descriptors.
+- Run migrations as a separate Job with `--migrate-only`, and set `RUN_MIGRATIONS=false` on the app pods.
+- Use `/health/live` for liveness and `/health/ready` for readiness (PostgreSQL must be reachable; Redis must not make the pod unready).
+- Mount a runtime `/config.js` with `window.__API_URL__ = "https://api.example.com"` so the frontend image stays environment-independent.
+- Put an ALB or ingress with ACM TLS in front, and set `CORS_ORIGINS` to the frontend origin.
+- Store `DATABASE_URL` and `REDIS_URL` in Secrets Manager (or External Secrets), not in a committed Secret.
+- Add resource requests/limits, HPA, PodDisruptionBudget and anti-affinity for the backend.
+- Send backups to S3 and use RDS snapshots; ship logs and metrics to CloudWatch.
+
+## 8. Security checklist before go-live
 
 - [ ] Authentication + cashier/admin roles; `/admin` protected
 - [ ] TLS everywhere

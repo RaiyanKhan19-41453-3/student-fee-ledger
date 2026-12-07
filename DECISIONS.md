@@ -190,6 +190,8 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 112. **Horizontal scaling is an opt-in Compose override** (`docker-compose.scale.yml`): the backend's fixed host port is removed with Compose's `!reset` tag, `deploy.replicas: 3` runs three instances, and an nginx load balancer takes over `BACKEND_PORT`. Every replica uses the same PostgreSQL and Redis, which is what keeps receipts gapless and payments serialized. It uses its own project name so it cannot disturb the default stack.
 113. **Scaling was verified, not assumed:** the load test through the balancer spread requests over all replicas (385/360/359), produced no receipt gaps or duplicates, and left every outbox event dispatched exactly once.
 
+114. **Deployment portability hooks, but no platform manifests.** The frontend reads a runtime `/config.js` (build-time `VITE_API_URL` remains the fallback), the API exposes `/health/live` and `/health/ready`, and `--migrate-only` plus `RUN_MIGRATIONS=false` allow a separate migration step. Actual Kubernetes or AWS deployment descriptors are deliberately not part of the assignment; item 7 of OPERATIONS lists what a deploying team would change.
+
 ## What would change in production
 
 - Real payment gateway integration with settlement reconciliation (server-side idempotency already exists, item 73).

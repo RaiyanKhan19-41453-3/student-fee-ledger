@@ -50,8 +50,12 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
-using (var scope = app.Services.CreateScope())
+// A deployment that runs migrations as a separate step can use --migrate-only
+// and set RUN_MIGRATIONS=false on the app instances. Locally nothing changes.
+var migrateOnly = args.Contains("--migrate-only");
+if (migrateOnly || Environment.GetEnvironmentVariable("RUN_MIGRATIONS") is not "false")
 {
+    using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
     Exception? last = null;
     for (int i = 0; i < 40; i++)
@@ -61,6 +65,7 @@ using (var scope = app.Services.CreateScope())
     }
     if (last is not null) throw new InvalidOperationException("Migration failed", last);
 }
+if (migrateOnly) return;
 
 app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
@@ -79,6 +84,15 @@ app.MapGet("/health", async (LedgerDbContext db, ICacheService cache) =>
     });
 });
 app.MapGet("/health/live", () => Results.Ok(new { status = "alive" }));
+// Readiness: can this pod serve traffic? Redis is only a cache, so it must
+// not make the pod unready, but PostgreSQL must be reachable.
+app.MapGet("/health/ready", async (LedgerDbContext db) =>
+{
+    var database = await db.Database.CanConnectAsync();
+    return database
+        ? Results.Ok(new { status = "ready", database = "up" })
+        : Results.Json(new { status = "not-ready", database = "down" }, statusCode: 503);
+});
 
 app.Run();
 

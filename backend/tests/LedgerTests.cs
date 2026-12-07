@@ -700,6 +700,12 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         Assert.Equal("up", health.Database);
         // Redis is optional in tests (no server); it must be reported, not crash.
         Assert.False(string.IsNullOrWhiteSpace(health.Redis));
+
+        // Readiness must be 200 while the database is reachable.
+        var ready = await c.GetFromJsonAsync<HealthResp>("/health/ready");
+        Assert.NotNull(ready);
+        Assert.Equal("ready", ready.Status);
+        Assert.Equal("up", ready.Database);
     }
 
     // DTOs
@@ -723,7 +729,7 @@ public class LedgerTests : IClassFixture<LedgerFixture>
     record ReceiptResp(string PaymentId, string EnrollmentId, string ReceiptNo, string StudentName,
         string Mobile, string ProgramName, string BranchName, string BranchCode, long Amount,
         DateTime ReceivedAt, bool IsReversed, string? ReversalReason, DateTime? ReversedAt);
-    record HealthResp(string Status, string Database, string Redis);
+    record HealthResp(string Status, string Database, string? Redis);
 }
 
 public class LedgerFixture

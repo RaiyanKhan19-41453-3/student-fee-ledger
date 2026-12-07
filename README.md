@@ -94,6 +94,7 @@ This repo also includes what a client deployment needs beyond the assignment:
 - **Structured logs + correlation id** (`X-Request-Id`), health endpoints reporting PostgreSQL and Redis.
 - **nginx** serving the built SPA as a non-root container (with React Router fallback), and base images pinned to verified versions.
 - **Runbook** in [`OPERATIONS.md`](OPERATIONS.md) plus `scripts/backup.sh` / `scripts/restore.sh`.
+- **Portable deployment hooks**: the frontend API URL can be overridden at runtime (`/config.js`), probes can use `/health/live` and `/health/ready`, and migrations can run as a separate step (`--migrate-only` with `RUN_MIGRATIONS=false` on the instances). Actual Kubernetes or AWS manifests are deliberately not part of this assignment; OPERATIONS lists the changes a team would make.
 - **Horizontal scaling**: `docker-compose.scale.yml` runs 3 backend replicas behind an nginx load balancer:
   ```bash
   BACKEND_PORT=18087 FRONTEND_PORT=15187 docker compose -p ledger-scale \
