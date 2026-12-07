@@ -1,5 +1,6 @@
 services:
   db:
+    restart: unless-stopped
     image: postgres:16.15-alpine
     environment:
       POSTGRES_USER: postgres
@@ -14,6 +15,7 @@ services:
       retries: 20
 
   redis:
+    restart: unless-stopped
     image: redis:7.4.12-alpine
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
@@ -25,6 +27,7 @@ services:
       retries: 20
 
   backend:
+    restart: unless-stopped
     build: ./backend
     environment:
       ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=ledger;Username=postgres;Password=postgres;Command Timeout=90
@@ -55,6 +58,7 @@ services:
         condition: service_healthy
 
   frontend:
+    restart: unless-stopped
     build:
       context: ./frontend
       args:

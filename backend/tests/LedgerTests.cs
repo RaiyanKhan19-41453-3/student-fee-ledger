@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -442,6 +443,27 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         Assert.Equal(1, await db.Students.CountAsync(s => s.Mobile == mobile));
         var studentId = await db.Students.Where(s => s.Mobile == mobile).Select(s => s.Id).SingleAsync();
         Assert.Equal(10, await db.Enrollments.CountAsync(e => e.StudentId == studentId));
+    }
+
+    [Fact]
+    public async Task ProgramWithNullCourseElement_Returns400()
+    {
+        using var c = Client();
+        var body = "{\"name\":\"NullElem " + Guid.NewGuid().ToString("N")[..8] + "\",\"courses\":[null]}";
+        var r = await c.PostAsync("/programs", new StringContent(body, Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task CollectionForExtremeDates_DoesNotCrash()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        foreach (var date in new[] { "0001-01-01", "9999-12-31" })
+        {
+            var r = await c.GetAsync($"/branches/{b}/collections?date={date}");
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        }
     }
 
     [Fact]

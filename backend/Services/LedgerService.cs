@@ -32,10 +32,18 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
 
     // Bangladesh is permanently UTC+6 (no DST) — fixed offset, no tzdata dependency.
     static readonly TimeSpan DhakaOffset = TimeSpan.FromHours(6);
-    static DateTime DhakaDayStartUtc(string yyyyMmDd)
+    static (DateTime Start, DateTime End) DhakaDayRangeUtc(string yyyyMmDd)
     {
         var d = DateOnly.ParseExact(yyyyMmDd, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-        return new DateTime(d.Year, d.Month, d.Day, 0, 0, 0, DateTimeKind.Utc) - DhakaOffset;
+
+        static DateTime DayStart(DateOnly day)
+        {
+            var midnight = new DateTime(day.Year, day.Month, day.Day, 0, 0, 0, DateTimeKind.Utc);
+            // Check BEFORE subtracting: 0001-01-01 00:00 minus 6h would overflow.
+            return midnight < DateTime.MinValue + DhakaOffset ? DateTime.MinValue : midnight - DhakaOffset;
+        }
+
+        return (DayStart(d), d == DateOnly.MaxValue ? DateTime.MaxValue : DayStart(d.AddDays(1)));
     }
     static long RoundHalfUp(decimal value) => (long)decimal.Round(value, 0, MidpointRounding.AwayFromZero);
 
@@ -103,6 +111,9 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     {
         if (await db.Programs.AnyAsync(p => p.Name == req.Name.Trim()))
             throw new ConflictException("DUPLICATE_PROGRAM", "A program with this name already exists.");
+        // JSON can carry null list elements even though the type is non-nullable.
+        if (req.Courses.Any(c => c is null))
+            throw new ValidationException("Each course must have a name and a fee.");
         var courseNames = req.Courses.Select(c => c.Name.Trim()).ToList();
         if (courseNames.Count != courseNames.Distinct(StringComparer.OrdinalIgnoreCase).Count())
             throw new ValidationException("Course names must be unique within a program.");
@@ -431,8 +442,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         var cached = await cache.GetCollectionAsync(branchId, date);
         if (cached is not null) return cached;
 
-        var start = DhakaDayStartUtc(date);
-        var end = start.AddDays(1);
+        var (start, end) = DhakaDayRangeUtc(date);
         var payments = await db.Payments.AsNoTracking().Include(p => p.Enrollment).ThenInclude(x => x.Student)
             .Where(p => p.BranchId == branchId && p.ReceivedAt >= start && p.ReceivedAt < end)
             .OrderBy(p => p.ReceivedAt).ToListAsync();
@@ -473,7 +483,8 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         // resolution, so two rows of the same program are different object instances.
         var groups = students.GroupBy(e => e.ProgramId).Select(g => new ProgramDueRow(
             g.Key, g.First().TrainingProgram?.Name ?? "",
-            g.Sum(e => e.TotalPayable - paidMap.GetValueOrDefault(e.Id)), g.Count())).ToList();
+            g.Sum(e => e.TotalPayable - paidMap.GetValueOrDefault(e.Id)),
+            g.Select(e => e.StudentId).Distinct().Count())).ToList();
         return new BranchDueResponse(branchId, branch.Name, groups.Sum(g => g.Due), groups);
     }
 }

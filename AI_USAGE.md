@@ -24,11 +24,13 @@ running the app and the test suites.
 | Outbox `FOR UPDATE SKIP LOCKED` ran without a transaction, so its locks were not held | PostgreSQL lock semantics; claim → save is now one transaction |
 | Admin UI posted the wrong field names, so branch creation from the UI failed | Browser walkthrough reproduced it; fixed and retested |
 | A lower bound on `receivedAt` rejected legitimate minute-precision entries | Re-read the brief (only the future is forbidden) and removed it |
+| A null element in a course list caused a 500 | Live JSON probe; explicit validation returns 400 |
+| `collections?date=0001-01-01` crashed on a `DateTime` underflow | Live probe; the day range is clamped at the `DateTime` bounds |
 
 ## Verification
 
 - Read all 4 PDF pages as rendered images, not just extracted text.
 - `docker compose up --build` plus a browser walkthrough of every screen.
-- 33 backend tests against real PostgreSQL, 13 frontend unit tests, a 47-check API edge probe.
+- 35 backend tests against real PostgreSQL, 13 frontend unit tests, a 47-check API edge probe.
 - Load test: 1,000 payment attempts → 100 created, 900 × 422, 0 errors, no receipt gaps or duplicates.
 - Clean-clone test: cloned the committed repo and ran the full stack on alternate ports.

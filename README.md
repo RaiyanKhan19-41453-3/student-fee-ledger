@@ -88,7 +88,7 @@ Still required before a real go-live: authentication/roles (the brief forbids a 
 
 ## Tests
 
-33 backend tests — 23 xUnit integration tests against a real PostgreSQL plus 10 unit cases
+35 backend tests — 25 xUnit integration tests against a real PostgreSQL plus 10 unit cases
 (mocked cache/logger with Moq, in-memory DbContext, connection-string parsing). Integration coverage: discount rounding, fee snapshot immutability,
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
@@ -177,7 +177,7 @@ It creates a branch, a program, 100 students, then fires **1,000 full-due paymen
   "lastReceipt": 100,
   "gaps": 0,
   "duplicates": 0,
-  "wallSeconds": "2.6"
+  "wallSeconds": "3.2"
 }
 ```
 
@@ -194,7 +194,7 @@ backend/
   Models/       Student, Branch, Counter, TrainingProgram, Course, Enrollment, Payment, Reversal, OutboxEvent
   Dtos/         request/response records
   Middleware/   exception handling, request logging
-  tests/        23 integration + 10 unit cases
+  tests/        25 integration + 10 unit cases
 frontend/
   src/
     lib/          api client, Dhaka time, money/discount, program draft (+ unit tests)

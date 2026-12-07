@@ -38,7 +38,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal, so no event is lost if the process dies. A background `OutboxWorker` claims batches transactionally. In production the publish step would go to **RabbitMQ/Kafka** with retry/backoff and a dead-letter queue; the local worker only marks events dispatched.
 18. **Microservices/cloud-native:** the code is layered Controller → Service → EF Core DbContext with interfaces and DI (DbSets act as repositories and the DbContext as the unit of work), so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
-20. **CI:** GitHub Actions runs backend build + 33 backend tests (23 real-Postgres integration + 10 unit cases) and 13 frontend unit tests (Dhaka time, discount allocation, program draft) + build on every push/PR.
+20. **CI:** GitHub Actions runs backend build + 35 backend tests (25 real-Postgres integration + 10 unit cases) and 13 frontend unit tests (Dhaka time, discount allocation, program draft) + build on every push/PR.
 
 ## Bonuses delivered
 
@@ -64,7 +64,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 34. **Redis connection is a singleton.** `ConnectionMultiplexer` is thread-safe; registering the cache service as scoped reconnected to Redis on every request.
 35. **UI fixes found by real browser testing:** the Setup branch form now posts the field names the API expects; the admission preview is actually rendered after Save; a reversal reason is required before the Reverse button enables; a stale localStorage branch is replaced by a real one after a DB reset.
 36. **Date parsing is culture-invariant** on both the controller and the service.
-37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 33 backend tests, 13 frontend tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
+37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 35 backend tests, 13 frontend tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
 
 ## Fourth audit (another actual re-check)
 
@@ -126,6 +126,15 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 75. **The frontend is served by nginx** (`nginx-unprivileged`, non-root, port 8080) with React Router fallback, instead of the Vite preview server. Base images are pinned to exact version tags that were verified to exist.
 76. **Operations are documented, not hand-waved:** `OPERATIONS.md` covers secrets, TLS, deployment, scaling, monitoring/alerts, incidents and a security checklist; `scripts/backup.sh` and `scripts/restore.sh` are real (the dump was validated and restored into a scratch database).
 77. **No login was added**, because the brief explicitly says none is needed. `/admin` stays unprotected in this assignment; the runbook lists auth/roles as the first go-live requirement.
+
+## Twelfth pass (edge cases found by probing, not guessing)
+
+78. **A null element in a course list returns 400.** JSON can carry `[null]` even though the C# type is non-nullable, which caused a 500; it is now validated explicitly.
+79. **Extreme collection dates no longer crash.** `0001-01-01` underflowed when subtracting the Dhaka offset; the day range is clamped at the `DateTime` bounds (verified for `0001-01-01` and `9999-12-31`).
+80. **The branch due report counts distinct students**, not enrollments, per program. A person with two enrollments in one program is one student.
+81. **Compose services restart automatically** (`restart: unless-stopped`) so a host reboot or crash does not leave the stack down.
+82. **A remembered branch is cleared when the branch list is empty** (e.g. after a database reset), instead of keeping a phantom selection in the dropdown.
+83. **Reversal reason is now visible on the student details table** beside the REVERSED badge (time and reason), not only in the collection report.
 
 ## What would change in production
 

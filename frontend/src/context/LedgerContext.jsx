@@ -24,8 +24,13 @@ export function LedgerProvider({ children }) {
     setBranches(b)
     setPrograms(p)
     // A branch remembered in localStorage may no longer exist (DB reset).
+    // With no branches at all, clear it rather than keeping a phantom selection.
     setBranch(prev => {
-      if (!b.length || b.some(x => x.id === prev?.id)) return prev
+      if (!b.length) {
+        if (prev) persistBranch(null)
+        return null
+      }
+      if (b.some(x => x.id === prev?.id)) return prev
       persistBranch(b[0])
       return b[0]
     })
