@@ -44,6 +44,8 @@ Database and data:
 - A Students master table replaced duplicated identity columns, backfilled by migration.
 - `EnrollmentCourses.CourseId` gained its missing foreign key.
 - The full migration chain was verified up, down to zero, and up again.
+- The outbox had a low-selectivity boolean index and grew forever: replaced with a partial index plus 7-day retention, verified live.
+- The student list and due report aggregated every payment in the system: now scoped to the returned enrollments, probe still 47/47.
 - Stored-data invariants all hold: payable math, discount rounding, branch counters,
   no overpayment, no orphan or double reversals, 10-digit unique receipts.
 

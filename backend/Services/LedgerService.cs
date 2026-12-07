@@ -239,8 +239,10 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
                           || e.Student.Mobile.ToLower().Contains(term));
         }
         var rows = await q.OrderByDescending(e => e.CreatedAt).ToListAsync();   // ALL students, no arbitrary cap
-        var paidMap = await db.Payments.AsNoTracking()
-            .Where(p => p.EnrollmentId != null && !db.Reversals.Any(r => r.PaymentId == p.Id))
+        // Only aggregate payments for the students actually returned.
+        var ids = rows.Select(e => e.Id).ToList();
+        var paidMap = ids.Count == 0 ? new Dictionary<string, long>() : await db.Payments.AsNoTracking()
+            .Where(p => ids.Contains(p.EnrollmentId) && !db.Reversals.Any(r => r.PaymentId == p.Id))
             .GroupBy(p => p.EnrollmentId)
             .Select(g => new { g.Key, Paid = g.Sum(p => p.Amount) })
             .ToDictionaryAsync(x => x.Key, x => x.Paid);
@@ -470,8 +472,9 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
                      ?? throw new NotFoundException("Branch not found.");
         var students = await db.Enrollments.AsNoTracking().Include(e => e.TrainingProgram)
             .Where(e => e.BranchId == branchId).ToListAsync();
-        var paidMap = await db.Payments.AsNoTracking()
-            .Where(p => p.EnrollmentId != null && !db.Reversals.Any(r => r.PaymentId == p.Id))
+        var ids = students.Select(e => e.Id).ToList();
+        var paidMap = ids.Count == 0 ? new Dictionary<string, long>() : await db.Payments.AsNoTracking()
+            .Where(p => ids.Contains(p.EnrollmentId) && !db.Reversals.Any(r => r.PaymentId == p.Id))
             .GroupBy(p => p.EnrollmentId)
             .Select(g => new { g.Key, Paid = g.Sum(p => p.Amount) })
             .ToDictionaryAsync(x => x.Key, x => x.Paid);

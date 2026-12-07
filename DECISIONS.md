@@ -194,6 +194,9 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 
 115. **Each instance caps its Npgsql pool at 20 by default.** A 300-request burst against 3 replicas with the default pool of 100 each exhausted PostgreSQL (`max_connections=100`, "too many clients already") and returned 500s. With the cap (3 × 20 = 60) the same burst returned 300 × 200 and PostgreSQL logged zero refusals. Size it with: replicas × pool < max_connections.
 
+116. **Outbox scaling:** the claim query uses a partial index `(CreatedAt) WHERE Published = false` instead of an index on the boolean, and published events are purged after 7 days (checked hourly). Verified live: an 8-day-old published event was deleted on the next cleanup, a fresh event was dispatched once and kept, with zero unpublished or duplicate rows.
+117. **Paid aggregates are scoped per request:** the student list and the branch due report aggregate payments only for the enrollment IDs they return, instead of every payment in the system.
+
 ## What would change in production
 
 - Real payment gateway integration with settlement reconciliation (server-side idempotency already exists, item 73).

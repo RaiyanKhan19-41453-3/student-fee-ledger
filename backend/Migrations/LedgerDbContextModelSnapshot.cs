@@ -187,7 +187,9 @@ namespace Ledger.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Published");
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("IX_Outbox_Unpublished_CreatedAt")
+                        .HasFilter("\"Published\" = false");
 
                     b.ToTable("Outbox");
                 });

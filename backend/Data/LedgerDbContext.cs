@@ -93,6 +93,14 @@ public class LedgerDbContext(DbContextOptions<LedgerDbContext> options) : DbCont
              .HasForeignKey<Reversal>(x => x.PaymentId).OnDelete(DeleteBehavior.Restrict);
         });
 
-        mb.Entity<OutboxEvent>(e => { e.HasKey(x => x.Id); e.HasIndex(x => x.Published); });
+        mb.Entity<OutboxEvent>(e =>
+        {
+            e.HasKey(x => x.Id);
+            // The worker only reads unpublished events, oldest first. A partial
+            // index stays small instead of indexing every published row forever.
+            e.HasIndex(x => x.CreatedAt)
+             .HasFilter("\"Published\" = false")
+             .HasDatabaseName("IX_Outbox_Unpublished_CreatedAt");
+        });
     }
 }

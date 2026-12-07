@@ -7,6 +7,8 @@ namespace Ledger.Services;
 /// RabbitMQ/Kafka; here it marks events as dispatched with retry/backoff semantics.</summary>
 public sealed class OutboxWorker(IServiceScopeFactory scopes, ILogger<OutboxWorker> logger) : BackgroundService
 {
+    DateTime _lastCleanup = DateTime.MinValue;
+
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -37,6 +39,15 @@ public sealed class OutboxWorker(IServiceScopeFactory scopes, ILogger<OutboxWork
                 }
                 if (pending.Count > 0) await db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
+
+                // Published events are kept for a week for troubleshooting, then
+                // removed, so the outbox does not grow without bound.
+                if (DateTime.UtcNow - _lastCleanup > TimeSpan.FromHours(1))
+                {
+                    _lastCleanup = DateTime.UtcNow;
+                    var cutoff = DateTime.UtcNow.AddDays(-7);
+                    await db.Outbox.Where(o => o.Published && o.CreatedAt < cutoff).ExecuteDeleteAsync(ct);
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (Exception ex) { logger.LogWarning(ex, "Outbox drain failed"); }
