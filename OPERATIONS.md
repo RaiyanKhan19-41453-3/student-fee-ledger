@@ -5,14 +5,12 @@ stateless (multiple instances are safe; correctness locks live in PostgreSQL).
 
 ## 1. Configuration
 
-| Variable | Used by | Notes |
-|---|---|---|
-| `ConnectionStrings__DefaultConnection` | backend | Highest priority; Npgsql key-value string |
-| `DATABASE_URL` | backend | Fallback; `postgres://` URI or key-value |
-| `Redis__ConnectionString` | backend | Redis endpoint |
-| `REDIS_URL` | backend | Fallback for Redis |
-| `BACKEND_PORT` / `FRONTEND_PORT` | compose | Host ports (8080 / 5173 by default) |
-| `VITE_API_URL` | frontend **build** | Baked in at build time; rebuild the image to change it |
+- `ConnectionStrings__DefaultConnection` (backend): highest priority, Npgsql key-value string.
+- `DATABASE_URL` (backend): fallback, `postgres://` URI or key-value.
+- `Redis__ConnectionString` (backend): Redis endpoint.
+- `REDIS_URL` (backend): fallback for Redis.
+- `BACKEND_PORT` / `FRONTEND_PORT` (compose): host ports, 8080 and 5173 by default.
+- `VITE_API_URL` (frontend **build**): baked in at build time, rebuild the image to change it.
 
 Never commit real credentials. In production use the platform's secret manager or
 injected environment variables; the values in `docker-compose.yml` are local-development only.

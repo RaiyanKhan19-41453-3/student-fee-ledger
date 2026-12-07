@@ -9,11 +9,9 @@ and reconcile daily collections. Built with .NET 10, PostgreSQL, Redis and React
 The app and the tests run entirely in Docker, so the commands are the same on Linux, macOS and
 Windows (PowerShell, CMD or WSL):
 
-| Needed | For | Version |
-|---|---|---|
-| Docker Engine or Docker Desktop, with **Compose v2** | running the app and the tests | `docker compose version` must work |
-| Free ports `8080` and `5173` (configurable) | the app | `BACKEND_PORT`, `FRONTEND_PORT` |
-| Node 18+ (optional) | only if you run the load test or frontend tests on the host | verified with Node 22 and 26 |
+- Docker Engine or Docker Desktop with **Compose v2** (`docker compose version` must work): runs the app and the tests.
+- Free ports `8080` and `5173` (change with `BACKEND_PORT` / `FRONTEND_PORT`).
+- Node 18+ (optional): only for running the load test or frontend tests on the host. Verified with Node 22 and 26.
 
 What does **not** work:
 - Docker without the Compose v2 plugin (`docker-compose` v1 is not used).
@@ -41,34 +39,33 @@ URI) or `ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__Conne
 
 ## Screens
 
-| Route | Screen | What you can do |
-|---|---|---|
-| `/` | Admission | Enter student name/mobile, program, courses, discount % → see course-wise fee, discount, payable |
-| `/students` | Student list | Search by name or mobile; see payable / collected / due |
-| `/students/:studentId` | Student details | Fee breakdown, payment history with receipts, "Take money" form (amount + optional time), Reverse button with a required reason |
-| `/collection` | Daily collection | Pick a Dhaka day → collected, reversed, net, with rows; reversal rows; reprint a receipt; branch due report by program |
-| `/receipts/:receiptNo` | Receipt | Printable receipt for a payment (also reached from student details and collection rows) |
-| `/admin` | Admin setup | Create branches, programs with a draft course list, change course fees |
+- `/` - Admission: enter name/mobile, program, courses, discount %, then see course-wise fee, discount and payable.
+- `/students` - Student list: search by name or mobile; see payable, collected and due.
+- `/students/:studentId` - Student details: fee breakdown, payment history with receipts, "Take money" form (amount plus optional time), Reverse button with a required reason.
+- `/collection` - Daily collection: pick a Dhaka day to see collected, reversed and net with rows, reversal rows, receipt reprint, and the branch due report by program.
+- `/receipts/:receiptNo` - Receipt: printable receipt for a payment (also reached from student details and collection rows).
+- `/admin` - Admin setup: create branches, create programs with a draft course list, change course fees.
 
 The admin area is a separate route (`/admin`), not a tab in the cashier dashboard. There is **no login** (per the brief), so it is unprotected here; a real deployment would put auth in front of it.
 
 ## API (the brief's exact contract, plus bonuses)
 
-| # | Method | Path | Purpose |
-|---|---|---|---|
-| 1 | POST | `/branches` | create branch |
-| 2 | GET | `/branches` | all branches |
-| 3 | POST | `/programs` | program with courses |
-| 4 | GET | `/programs` | all programs with current fees |
-| 5 | PATCH | `/courses/{courseId}` | change course fee |
-| 6 | POST | `/students` | admission |
-| 7 | GET | `/students` | students with due (`?search=`) |
-| 8 | GET | `/students/{studentId}` | full account |
-| 9 | POST | `/students/{studentId}/payments` | take money (`X-Branch-Id`; optional `Idempotency-Key`) |
-| 10 | POST | `/payments/{paymentId}/reversal` | reverse payment |
-| 11 | GET | `/branches/{branchId}/collections?date=YYYY-MM-DD` | daily collection |
-| bonus | GET | `/branches/{branchId}/dues` | due by program |
-| bonus | GET | `/receipts/{receiptNo}` | printable receipt / reprint |
+1. `POST /branches` - create a branch
+2. `GET /branches` - all branches
+3. `POST /programs` - create a program with courses
+4. `GET /programs` - all programs with current fees
+5. `PATCH /courses/{courseId}` - change a course fee
+6. `POST /students` - admission
+7. `GET /students` - all students with due (`?search=` by name or mobile)
+8. `GET /students/{studentId}` - one student's full account
+9. `POST /students/{studentId}/payments` - take money (`X-Branch-Id` header, optional `Idempotency-Key`)
+10. `POST /payments/{paymentId}/reversal` - reverse a payment
+11. `GET /branches/{branchId}/collections?date=YYYY-MM-DD` - daily collection
+
+Bonuses (documented extras):
+
+- `GET /branches/{branchId}/dues` - due by program
+- `GET /receipts/{receiptNo}` - printable receipt / reprint
 
 Core rules: integer Taka; discount 0–100 with max 2 decimals, rounded half-up; fee snapshots frozen at
 admission; `due = payable − non-reversed payments`; overpayment → **422**; receipts are 10 digits,
