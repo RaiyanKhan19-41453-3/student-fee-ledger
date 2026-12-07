@@ -7,9 +7,10 @@ import {
 import { ApiError, apiFetch, bdTime, friendlyMessage, money, newIdempotencyKey } from '../../lib/api'
 import { dhakaLocalToUtc } from '../../lib/time'
 import { useLedger } from '../../context/LedgerContext'
-import { queryKeys, useStudent } from '../../hooks/queries'
+import { queryKeys, useBranches, useStudent } from '../../hooks/queries'
 import { useGuardedMutation } from '../../hooks/useGuardedMutation'
 import ScrollTable from '../../components/ScrollTable'
+import CourseBreakdown from '../../components/CourseBreakdown'
 import Pager from '../../components/Pager'
 import { usePaged } from '../../hooks/usePaged'
 import type { Payment, Reversal } from '../../lib/types'
@@ -24,6 +25,7 @@ export default function StudentDetailsPage() {
   const { studentId = '' } = useParams<{ studentId: string }>()
   const { branch, setErr, setNotice } = useLedger()
   const studentQ = useStudent(studentId)
+  const branchesQ = useBranches()
   const qc = useQueryClient()
   const [form, setForm] = useState<PaymentForm>({})
   const [lastPayment, setLastPayment] = useState<Payment | null>(null)
@@ -74,6 +76,10 @@ export default function StudentDetailsPage() {
   // Show each reversal next to its payment, not just a REVERSED badge.
   const reversalOf: Record<string, Reversal> =
     Object.fromEntries(detail.reversals.map(r => [r.paymentId, r]))
+  const branchLabel = (id: string): string => {
+    const b = (branchesQ.data ?? []).find(x => x.id === id)
+    return b ? `${b.code} - ${b.name}` : id
+  }
 
   return <>
     <Button component={Link} to="/students" variant="subtle" size="xs" mb="sm">← Back to student list</Button>
@@ -90,6 +96,12 @@ export default function StudentDetailsPage() {
       <Paper p="sm" withBorder><Text size="xs" c="dimmed">Collected</Text><Text fw={700}>{money(e.totalPaid)}</Text></Paper>
       <Paper p="sm" withBorder><Text size="xs" c="dimmed">Discount</Text><Text fw={700}>{e.discountPercent}% = {money(e.discountAmount)}</Text></Paper>
     </SimpleGrid>
+
+    <Paper p="md" withBorder radius="md" mb="md">
+      <Title order={5}>Course-wise breakdown</Title>
+      <CourseBreakdown courses={e.courses} totalFee={e.totalFee} discountPercent={e.discountPercent}
+        discountAmount={e.discountAmount} totalPayable={e.totalPayable} />
+    </Paper>
 
     {lastPayment && <Paper p="md" withBorder radius="md" mb="md">
       <Group justify="space-between">
@@ -136,7 +148,7 @@ export default function StudentDetailsPage() {
         </Table.Tr></Table.Thead>
         <Table.Tbody>{paymentsPage.items.map(p => (
           <Table.Tr key={p.id}>
-            <Table.Td>{p.receiptNo}</Table.Td><Table.Td>{p.branchId}</Table.Td><Table.Td>{money(p.amount)}</Table.Td>
+            <Table.Td>{p.receiptNo}</Table.Td><Table.Td>{branchLabel(p.branchId)}</Table.Td><Table.Td>{money(p.amount)}</Table.Td>
             <Table.Td>{bdTime(p.receivedAt)}</Table.Td>
             <Table.Td>
               <Badge color={p.isReversed ? 'gray' : 'green'}>{p.isReversed ? 'REVERSED' : 'ACTIVE'}</Badge>

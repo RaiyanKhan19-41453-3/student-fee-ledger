@@ -41,7 +41,7 @@ URI) or `ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__Conne
 
 - `/` - Admission: enter name/mobile, program, courses, discount %, then see course-wise fee, discount and payable.
 - `/students` - Student list: search by name or mobile; see payable, collected and due.
-- `/students/:studentId` - Student details: fee breakdown, payment history with receipts, "Take money" form (amount plus optional time, Enter submits, full-due shortcut), immediate receipt panel after payment, and a two-step reversal with a required reason.
+- `/students/:studentId` - Student details: course-wise fee/discount/payable breakdown, payment history with receipts, "Take money" form (amount plus optional time, Enter submits, full-due shortcut), immediate receipt panel after payment, and a two-step reversal with a required reason.
 - `/dashboard` - Dashboard: today's collected, reversed and net for every branch, with totals.
 - `/collection` - Daily collection: pick a Dhaka day to see collected, reversed and net with rows, reversal rows, receipt reprint, and the branch due report by program.
 - `/receipts/:receiptNo` - Receipt: printable receipt for a payment (also reached from student details and collection rows).

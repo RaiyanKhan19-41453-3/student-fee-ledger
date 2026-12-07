@@ -181,6 +181,8 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 107. **Keyboard shortcuts:** `Alt+1` to `Alt+5` navigate to admission, students, collection, dashboard and admin. The mapping is data and is unit-tested.
 108. **Bengali localization was deliberately not implemented.** The brief does not require it, and unreviewed machine-style Bengali across a money UI is a liability. The right next step is a reviewed dictionary using the client's own terminology. The UI stays English, and the brief itself mixes English technical terms.
 
+109. **Student details renders the course-wise fee, discount and payable table** the brief requires there, using the same shared `CourseBreakdown` component as the admission preview (one rounded total split for display only). The payments table shows branch names, not raw ids. `ToResponse` now requires the paid amount explicitly, so an unloaded or reversed-payment sum can no longer be counted as paid by accident.
+
 ## What would change in production
 
 - Real payment gateway integration with settlement reconciliation (server-side idempotency already exists, item 73).

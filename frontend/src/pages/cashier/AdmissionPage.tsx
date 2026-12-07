@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  Alert, Button, Divider, Group, NumberInput, Paper, Select, Table, Text, TextInput, Title,
+  Alert, Button, Divider, Group, NumberInput, Paper, Select, Text, TextInput, Title,
 } from '@mantine/core'
 import { apiFetch, friendlyMessage, money } from '../../lib/api'
-import { allocateDiscount, discountAmount } from '../../lib/money'
+import { discountAmount } from '../../lib/money'
 import { useLedger } from '../../context/LedgerContext'
 import { queryKeys, usePrograms, useStudents } from '../../hooks/queries'
 import { useGuardedMutation } from '../../hooks/useGuardedMutation'
-import ScrollTable from '../../components/ScrollTable'
+import CourseBreakdown from '../../components/CourseBreakdown'
 import type { Enrollment } from '../../lib/types'
 
 interface AdmissionForm {
@@ -112,29 +112,12 @@ export default function AdmissionPage() {
         })}>Save admission</Button>
     </Paper>
 
-    {preview && (() => {
-      // Display-only split of the one rounded total discount; stored totals are authoritative.
-      const shares = allocateDiscount(preview.courses.map(c => c.feeAmount), preview.discountAmount)
-      return <Paper p="md" withBorder radius="md">
-        <Title order={5}>Preview - {preview.studentName}</Title>
-        <ScrollTable mt="sm">
-          <Table.Thead><Table.Tr><Table.Th>Course</Table.Th><Table.Th>Fee (snapshot)</Table.Th><Table.Th>Discount</Table.Th><Table.Th>Payable</Table.Th></Table.Tr></Table.Thead>
-          <Table.Tbody>
-            {preview.courses.map((c, i) => (
-              <Table.Tr key={c.courseId}>
-                <Table.Td>{c.courseName}</Table.Td><Table.Td>{money(c.feeAmount)}</Table.Td>
-                <Table.Td>-{money(shares[i])}</Table.Td><Table.Td>{money(c.feeAmount - shares[i])}</Table.Td>
-              </Table.Tr>
-            ))}
-            <Table.Tr>
-              <Table.Td fw={700}>Total</Table.Td><Table.Td fw={700}>{money(preview.totalFee)}</Table.Td>
-              <Table.Td fw={700}>-{money(preview.discountAmount)}</Table.Td><Table.Td fw={700}>{money(preview.totalPayable)}</Table.Td>
-            </Table.Tr>
-          </Table.Tbody>
-        </ScrollTable>
-        <Text mt="sm">Discount {preview.discountPercent}% · rounded once on the total (half-up), then split for display only.</Text>
-        <Title order={4} mt="sm">Payable {money(preview.totalPayable)}</Title>
-      </Paper>
-    })()}
+    {preview && <Paper p="md" withBorder radius="md">
+      <Title order={5}>Preview - {preview.studentName}</Title>
+      <CourseBreakdown courses={preview.courses} totalFee={preview.totalFee}
+        discountPercent={preview.discountPercent} discountAmount={preview.discountAmount}
+        totalPayable={preview.totalPayable} />
+      <Title order={4} mt="sm">Payable {money(preview.totalPayable)}</Title>
+    </Paper>}
   </>
 }

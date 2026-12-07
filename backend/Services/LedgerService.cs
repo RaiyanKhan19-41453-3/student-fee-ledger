@@ -56,10 +56,11 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         ex.InnerException is Npgsql.PostgresException { SqlState: "23505" } pg
         && (pg.ConstraintName?.Contains(constraintPart, StringComparison.OrdinalIgnoreCase) ?? false);
 
-    static EnrollmentResponse ToResponse(Enrollment e, long? paidOverride = null)
+    static EnrollmentResponse ToResponse(Enrollment e, long paid)
     {
-        // Payment rows are immutable; whether a payment counts is decided by the Reversal table only.
-        var paid = paidOverride ?? (e.Payments?.Sum(p => p.Amount) ?? 0);
+        // `paid` is required on purpose: summing e.Payments here would silently
+        // count reversed payments, since reversal state lives in the Reversal table.
+
         return new EnrollmentResponse(
             e.Id, e.Student?.Name ?? "", e.Student?.Mobile ?? "", e.BranchId, e.Branch?.Name ?? "",
             e.ProgramId, e.TrainingProgram?.Name ?? "", e.DiscountPercent,
@@ -221,7 +222,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             break;
         }
         await cache.InvalidateStudentAsync(e.Id);
-        return ToResponse(e);
+        return ToResponse(e, 0);   // a brand-new enrollment has no payments
     }
 
     public async Task<List<StudentSummaryResponse>> GetStudentsAsync(string? search)

@@ -60,6 +60,7 @@ UI:
 - Wide tables forced the mobile viewport open: they now scroll inside their card.
 - Print CSS verified in print media; a student name containing HTML is rendered as text.
 - Whole-Taka inputs no longer accept decimals.
+- Student details lacked the course-wise fee/discount/payable table the brief requires: a shared component now renders it, and the payments table shows branch names.
 
 Tooling, docs and operations:
 - CI ran `dotnet test --no-restore` on an unrestored project: fixed.
