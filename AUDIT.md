@@ -90,6 +90,7 @@ codes, XSS attempts, narrow viewports, print media, and the first-run empty-data
 - Duplicate-admission warning and a returning-student hint.
 - Dashboard with today's collection per branch, and Alt+1..5 keyboard navigation.
 - Bengali localization: deliberately not done (needs reviewed client terminology).
+- Horizontal scaling override with an nginx load balancer and 3 replicas, verified by a load test through the balancer (balanced requests, no receipt gaps, single outbox dispatch).
 
 ## Open items (cannot be closed inside this assignment)
 

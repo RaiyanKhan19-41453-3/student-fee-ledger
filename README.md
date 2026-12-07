@@ -94,6 +94,12 @@ This repo also includes what a client deployment needs beyond the assignment:
 - **Structured logs + correlation id** (`X-Request-Id`), health endpoints reporting PostgreSQL and Redis.
 - **nginx** serving the built SPA as a non-root container (with React Router fallback), and base images pinned to verified versions.
 - **Runbook** in [`OPERATIONS.md`](OPERATIONS.md) plus `scripts/backup.sh` / `scripts/restore.sh`.
+- **Horizontal scaling**: `docker-compose.scale.yml` runs 3 backend replicas behind an nginx load balancer:
+  ```bash
+  BACKEND_PORT=18087 FRONTEND_PORT=15187 docker compose -p ledger-scale \
+    -f docker-compose.yml -f docker-compose.scale.yml up -d --build
+  ```
+  `BACKEND_PORT` then belongs to the load balancer. All replicas share one PostgreSQL and Redis, so receipts stay gapless and payments serialize in the database. Add `--scale backend=N` to change the replica count. Requires Compose v2.24+ (for the `!reset` tag) and a separate project name to avoid clashing with the default stack.
 
 Still required before a real go-live: authentication/roles (the brief forbids a login here), TLS, `CORS_ORIGINS` set to the real origin, and backups/monitoring per the runbook.
 

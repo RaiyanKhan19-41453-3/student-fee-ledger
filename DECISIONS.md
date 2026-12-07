@@ -187,6 +187,9 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 
 111. **`.env.example` lists every supported variable with working values**, and Compose forwards them: host ports, `VITE_API_URL` (build-time), `CORS_ORIGINS`, `DATABASE_URL` and `REDIS_URL`. Copy it to `.env` (git-ignored). Verified by running the stack from a real `.env`: the backend container received the `postgres://` URI and a payment succeeded, and a backend started with `CORS_ORIGINS=http://example.com` allowed exactly that origin and no other.
 
+112. **Horizontal scaling is an opt-in Compose override** (`docker-compose.scale.yml`): the backend's fixed host port is removed with Compose's `!reset` tag, `deploy.replicas: 3` runs three instances, and an nginx load balancer takes over `BACKEND_PORT`. Every replica uses the same PostgreSQL and Redis, which is what keeps receipts gapless and payments serialized. It uses its own project name so it cannot disturb the default stack.
+113. **Scaling was verified, not assumed:** the load test through the balancer spread requests over all replicas (385/360/359), produced no receipt gaps or duplicates, and left every outbox event dispatched exactly once.
+
 ## What would change in production
 
 - Real payment gateway integration with settlement reconciliation (server-side idempotency already exists, item 73).
