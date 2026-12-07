@@ -33,6 +33,10 @@ Optional: copy `.env.example` to `.env` (git-ignored) to change ports, API URL, 
 - Windows PowerShell: `Copy-Item .env.example .env`
 - Windows CMD: `copy .env.example .env`
 
+If you change a port, update its pair: `BACKEND_PORT` with the port in `VITE_API_URL`, and
+`FRONTEND_PORT` with the origin(s) in `CORS_ORIGINS`. They mean different things: `VITE_API_URL`
+is what the browser calls, `CORS_ORIGINS` is where the browser loaded the page from.
+
 - Frontend: http://localhost:5173
 - Backend: http://localhost:8080 - health `/health`, OpenAPI `/openapi/v1.json`
 
