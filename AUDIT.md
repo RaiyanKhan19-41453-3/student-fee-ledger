@@ -61,6 +61,7 @@ UI:
 - Print CSS verified in print media; a student name containing HTML is rendered as text.
 - Whole-Taka inputs no longer accept decimals.
 - Student details lacked the course-wise fee/discount/payable table the brief requires: a shared component now renders it, and the payments table shows branch names.
+- `CORS_ORIGINS` was read by the backend but never forwarded by Compose: `.env.example` plus Compose interpolation added and verified with a custom origin.
 
 Tooling, docs and operations:
 - CI ran `dotnet test --no-restore` on an unrestored project: fixed.

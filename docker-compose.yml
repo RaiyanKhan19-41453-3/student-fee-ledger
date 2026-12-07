@@ -30,8 +30,9 @@ services:
     restart: unless-stopped
     build: ./backend
     environment:
-      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=ledger;Username=postgres;Password=postgres;Command Timeout=90
-      Redis__ConnectionString: redis:6379
+      ConnectionStrings__DefaultConnection: ${DATABASE_URL:-Host=db;Port=5432;Database=ledger;Username=postgres;Password=postgres;Command Timeout=90}
+      Redis__ConnectionString: ${REDIS_URL:-redis:6379}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
       ASPNETCORE_ENVIRONMENT: Production
     ports:
       - "${BACKEND_PORT:-8080}:8080"

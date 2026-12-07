@@ -27,6 +27,12 @@ The Docker commands below were verified on Linux; they use the same Compose synt
 docker compose up --build
 ```
 
+Optional: copy `.env.example` to `.env` (git-ignored) to change ports, API URL, CORS origins or connection strings:
+
+- Linux / macOS: `cp .env.example .env`
+- Windows PowerShell: `Copy-Item .env.example .env`
+- Windows CMD: `copy .env.example .env`
+
 - Frontend: http://localhost:5173
 - Backend: http://localhost:8080 - health `/health`, OpenAPI `/openapi/v1.json`
 

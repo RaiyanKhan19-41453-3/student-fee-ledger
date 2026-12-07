@@ -185,6 +185,8 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 
 110. **The backend targets .NET 10** (`net10.0`), which the brief allows (.NET 8 or newer). .NET 10 is an LTS release. It is *not* a zero-change retarget to .NET 8: the project uses EF Core 10 and Npgsql 10 packages, so moving to .NET 8 LTS would also mean downgrading those packages. The choice is documented here rather than claimed as free.
 
+111. **`.env.example` documents the optional overrides** and Compose forwards them: host ports, `VITE_API_URL` (build-time), `CORS_ORIGINS`, and optional `DATABASE_URL` / `REDIS_URL`. `.env` stays git-ignored. Verified by `docker compose --env-file` substitution and by a backend started with `CORS_ORIGINS=http://example.com`, which allowed exactly that origin and no other.
+
 ## What would change in production
 
 - Real payment gateway integration with settlement reconciliation (server-side idempotency already exists, item 73).
