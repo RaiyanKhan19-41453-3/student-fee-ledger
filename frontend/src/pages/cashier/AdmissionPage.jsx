@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   Button, Divider, Group, NumberInput, Paper, Select, Table, Text, TextInput, Title,
 } from '@mantine/core'
+import ScrollTable from '../../components/ScrollTable.jsx'
 import { apiFetch, money } from '../../lib/api.js'
 import { allocateDiscount } from '../../lib/money.js'
 import { useLedger } from '../../context/LedgerContext.jsx'
@@ -68,7 +69,7 @@ export default function AdmissionPage() {
       const shares = allocateDiscount(preview.courses.map(c => c.feeAmount), preview.discountAmount)
       return <Paper p="md" withBorder radius="md">
         <Title order={5}>Preview — {preview.studentName}</Title>
-        <Table mt="sm">
+        <ScrollTable mt="sm">
           <Table.Thead><Table.Tr><Table.Th>Course</Table.Th><Table.Th>Fee (snapshot)</Table.Th><Table.Th>Discount</Table.Th><Table.Th>Payable</Table.Th></Table.Tr></Table.Thead>
           <Table.Tbody>
             {preview.courses.map((c, i) => (
@@ -82,7 +83,7 @@ export default function AdmissionPage() {
               <Table.Td fw={700}>-{money(preview.discountAmount)}</Table.Td><Table.Td fw={700}>{money(preview.totalPayable)}</Table.Td>
             </Table.Tr>
           </Table.Tbody>
-        </Table>
+        </ScrollTable>
         <Text mt="sm">Discount {preview.discountPercent}% · rounded once on the total (half-up), then split for display only.</Text>
         <Title order={4} mt="sm">Payable {money(preview.totalPayable)}</Title>
       </Paper>

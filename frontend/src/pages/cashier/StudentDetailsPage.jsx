@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import {
   Badge, Button, Group, NumberInput, Paper, SimpleGrid, Table, Text, TextInput, Title,
 } from '@mantine/core'
+import ScrollTable from '../../components/ScrollTable.jsx'
 import { apiFetch, bdTime, friendlyMessage, money, newIdempotencyKey } from '../../lib/api.js'
 import { dhakaLocalToUtc } from '../../lib/time.js'
 import { useLedger } from '../../context/LedgerContext.jsx'
@@ -84,7 +85,7 @@ export default function StudentDetailsPage() {
       placeholder="e.g. Wrong student / wrong amount"
       value={form.reason || ''} onChange={e => setForm({ ...form, reason: e.target.value })} />
     <Paper withBorder radius="md">
-      <Table striped>
+      <ScrollTable striped>
         <Table.Thead><Table.Tr>
           <Table.Th>Receipt</Table.Th><Table.Th>Branch</Table.Th><Table.Th>Amount</Table.Th>
           <Table.Th>Received (Dhaka)</Table.Th><Table.Th>Status</Table.Th><Table.Th />
@@ -108,7 +109,7 @@ export default function StudentDetailsPage() {
             </Table.Td>
           </Table.Tr>
         ))}</Table.Tbody>
-      </Table>
+      </ScrollTable>
     </Paper>
   </>
 }

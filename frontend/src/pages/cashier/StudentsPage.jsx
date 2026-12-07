@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Badge, Button, Group, Paper, Table, TextInput } from '@mantine/core'
+import ScrollTable from '../../components/ScrollTable.jsx'
 import { apiFetch, friendlyMessage, money } from '../../lib/api.js'
 import { useLedger } from '../../context/LedgerContext.jsx'
 
@@ -25,7 +26,7 @@ export default function StudentsPage() {
       <Button variant="light" onClick={load}>Search</Button>
     </Group>
     <Paper withBorder radius="md">
-      <Table striped highlightOnHover>
+      <ScrollTable striped highlightOnHover>
         <Table.Thead><Table.Tr>
           <Table.Th>Name</Table.Th><Table.Th>Mobile</Table.Th><Table.Th>Program</Table.Th>
           <Table.Th>Payable</Table.Th><Table.Th>Paid</Table.Th><Table.Th>Due</Table.Th><Table.Th />
@@ -38,7 +39,7 @@ export default function StudentsPage() {
             <Table.Td><Button size="xs" variant="light" onClick={() => navigate(`/students/${s.id}`)}>Details</Button></Table.Td>
           </Table.Tr>
         ))}</Table.Tbody>
-      </Table>
+      </ScrollTable>
     </Paper>
   </>
 }

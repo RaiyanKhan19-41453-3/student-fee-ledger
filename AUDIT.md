@@ -60,6 +60,7 @@ produces **no new findings**.
 | Ops | Multi-instance outbox was claimed but never exercised | Ran a second backend instance during the load test | 813 events, all Attempts=1, 0 unpublished, 0 duplicates |
 | Ops | Mixed payment/reversal concurrency was untested | Stress script on one student | 30 × 201, 0 × 500, unique receipts, paid+due=payable |
 | UI | Whole-Taka money inputs accepted decimals, though the API rejects them | `decimalScale=0` / `allowDecimal={false}`; browser shows `100.5` → `100` |
+| UI | Wide tables forced the mobile viewport open (755px table on a 390px phone) | Shared `ScrollTable` scrolls inside the card | Mobile emulation: body stays 390px, table scrolls in a 356px wrapper |
 | Time | Server-timezone independence was reasoned but never executed | Full suite run under `TZ=UTC`, `America/New_York`, `Asia/Dhaka` | 38/38 in all three; offset timestamp stored as the same UTC instant |
 | Search | `ILIKE` is rendered with `ESCAPE ''`, so literal `%`/`_` could never match | Switched to `lower + strpos`; added a wildcard test | SQL captured from the running API |
 | Tests | The branch-code allocator would exceed 2 digits as tests are added | Wrapped inside 10..99 | Code review |
