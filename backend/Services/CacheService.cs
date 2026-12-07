@@ -10,17 +10,15 @@ public interface ICacheService
     Task SetBranchesAsync(List<BranchResponse> value);
     Task<List<ProgramResponse>?> GetProgramsAsync();
     Task SetProgramsAsync(List<ProgramResponse> value);
-    Task<CollectionResponse?> GetCollectionAsync(string branchId, string date);
-    Task SetCollectionAsync(string branchId, string date, CollectionResponse value);
     Task InvalidateSetupAsync();
-    Task InvalidateCollectionAsync(string branchId);
     Task InvalidateStudentAsync(string studentId);
     Task<bool> PingAsync();
 }
 
 /// <summary>
-/// Redis is used for read-heavy, setup-like data (branches, programs) and daily collection reports.
-/// Cache misses are transparent — correctness never depends on Redis being available.
+/// Redis is used for read-heavy setup data (branches, programs). Collection reports are
+/// deliberately not cached: invalidating them after a concurrent payment has a race window
+/// that could serve a stale financial report. Cache misses are transparent.
 /// </summary>
 public sealed class CacheService : ICacheService
 {
@@ -97,8 +95,6 @@ public sealed class CacheService : ICacheService
     public Task SetBranchesAsync(List<BranchResponse> v) => SetAsync("branches:all", v, TimeSpan.FromMinutes(30));
     public Task<List<ProgramResponse>?> GetProgramsAsync() => GetAsync<List<ProgramResponse>>("programs:all");
     public Task SetProgramsAsync(List<ProgramResponse> v) => SetAsync("programs:all", v, TimeSpan.FromMinutes(30));
-    public Task<CollectionResponse?> GetCollectionAsync(string b, string d) => GetAsync<CollectionResponse>($"collection:{b}:{d}");
-    public Task SetCollectionAsync(string b, string d, CollectionResponse v) => SetAsync($"collection:{b}:{d}", v, TimeSpan.FromMinutes(5));
     public async Task<bool> PingAsync()
     {
         if (!Available) return false;
@@ -111,6 +107,5 @@ public sealed class CacheService : ICacheService
         await InvalidateAsync("branches:");
         await InvalidateAsync("programs:");
     }
-    public Task InvalidateCollectionAsync(string b) => InvalidateAsync($"collection:{b}:");
     public Task InvalidateStudentAsync(string id) => Task.CompletedTask; // student details are always read from DB
 }

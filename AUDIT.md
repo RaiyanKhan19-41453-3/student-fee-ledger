@@ -54,6 +54,8 @@ produces **no new findings**.
 | Ops | Compose services had no restart policy | `restart: unless-stopped` | `docker inspect` |
 | Ops | Git commits were authored by a placeholder identity | Metadata rewritten (content unchanged) and force-pushed | `git diff` empty |
 | Security | CORS allowed any origin | Configurable allowlist (`CORS_ORIGINS`), localhost by default | Foreign origin gets no header; browser still works |
+| Report | Cached collection reports could go stale: a read racing a payment commit re-populates the cache after invalidation | Removed report caching; setup data is still cached | Race analysis; probe and load test re-run |
+| Docs | Payment branch transport, reversal timestamp source and payment-at-any-branch were undocumented; the receipt route was missing from the screens table | Added to DECISIONS/README | Re-read against the controller and service |
 
 ## Checked, no defect
 

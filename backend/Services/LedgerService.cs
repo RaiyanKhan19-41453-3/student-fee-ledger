@@ -349,7 +349,6 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             await tx.CommitAsync();
 
             await cache.InvalidateStudentAsync(studentId);
-            await cache.InvalidateCollectionAsync(branchId);
             logger.LogInformation("Payment {Receipt} {Amount} for {Student}", payment.ReceiptNo, payment.Amount, studentId);
 
             return new PaymentResult(new PaymentResponse(payment.Id, studentId, branchId, payment.Amount,
@@ -423,7 +422,6 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             await tx.CommitAsync();
 
             await cache.InvalidateStudentAsync(payment.EnrollmentId);
-            await cache.InvalidateCollectionAsync(payment.BranchId);
             return new ReversalResponse(r.Id, r.PaymentId, reason, r.ReversedAt);
         }
         catch (Exception)
@@ -438,9 +436,6 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     {
         if (!await db.Branches.AnyAsync(b => b.Id == branchId))
             throw new NotFoundException("Branch not found.");
-
-        var cached = await cache.GetCollectionAsync(branchId, date);
-        if (cached is not null) return cached;
 
         var (start, end) = DhakaDayRangeUtc(date);
         var payments = await db.Payments.AsNoTracking().Include(p => p.Enrollment).ThenInclude(x => x.Student)
@@ -462,7 +457,6 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
                 p.Enrollment?.Student?.Name ?? "", p.Amount, p.ReceivedAt)).ToList(),
             reversals.Select(r => new CollectionReversalRow(r.Payment.ReceiptNo,
                 r.Payment.Enrollment?.Student?.Name ?? "", r.Payment.Amount, r.ReversedAt, r.Reason)).ToList());
-        await cache.SetCollectionAsync(branchId, date, resp);
         return resp;
     }
 

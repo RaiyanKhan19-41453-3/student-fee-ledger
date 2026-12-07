@@ -30,7 +30,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 
 ## Redis usage
 
-15. **Redis caches read-heavy setup data** (`branches:all`, `programs:all`, 30-min TTL) and daily collection reports (5-min TTL). On create/patch/payment/reversal the relevant keys are invalidated.
+15. **Redis caches read-heavy setup data** (`branches:all`, `programs:all`, 30-min TTL), invalidated on create/patch. Daily collection reports are deliberately **not** cached: a cache-aside read racing a payment commit could re-populate a stale financial report for the whole TTL, and the report query is cheap. Setup data is safe because it changes rarely.
 16. **Cache is an optimization, never the source of truth.** If Redis is unavailable, cache operations are skipped (fast degradation) and the app continues with DB-only reads. Correctness does not depend on the cache.
 
 ## Event-driven production readiness (from the job description)
@@ -136,6 +136,11 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 82. **A remembered branch is cleared when the branch list is empty** (e.g. after a database reset), instead of keeping a phantom selection in the dropdown.
 83. **Reversal reason is now visible on the student details table** beside the REVERSED badge (time and reason), not only in the collection report.
 84. **CORS is an allowlist.** `CORS_ORIGINS` (comma separated) controls browser origins; with none set, only localhost/127.0.0.1/::1 are allowed. This replaces the earlier allow-any policy; a deployed frontend must set the variable.
+
+85. **How a payment knows its branch:** the cashier's selected branch is sent in the `X-Branch-Id` header; the brief says the payment is recorded under the cashier's branch but does not define the transport. Missing/blank header → 400.
+86. **Reversal time is server time** (`ReversedAt = now UTC`), never client-supplied. The collection report attributes the reversal to that instant's Dhaka day.
+87. **A payment may be taken at any branch**, not only the enrollment branch (the brief says "any branch counter"). The collection report attributes it to the branch that received the money; the student's due is global to the enrollment.
+88. **Collection reports are not cached** (see item 15), so a report always reflects committed payments and reversals.
 
 ## What would change in production
 

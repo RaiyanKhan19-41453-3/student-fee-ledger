@@ -46,12 +46,13 @@ URI) or `ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__Conne
 | `/` | Admission | Enter student name/mobile, program, courses, discount % → see course-wise fee, discount, payable |
 | `/students` | Student list | Search by name or mobile; see payable / collected / due |
 | `/students/:studentId` | Student details | Fee breakdown, payment history with receipts, "Take money" form (amount + optional time), Reverse button with a required reason |
-| `/collection` | Daily collection | Pick a Dhaka day → collected, reversed, net, with rows; branch due report by program |
+| `/collection` | Daily collection | Pick a Dhaka day → collected, reversed, net, with rows; reversal rows; reprint a receipt; branch due report by program |
+| `/receipts/:receiptNo` | Receipt | Printable receipt for a payment (also reached from student details and collection rows) |
 | `/admin` | Admin setup | Create branches, programs with a draft course list, change course fees |
 
 The admin area is a separate route (`/admin`), not a tab in the cashier dashboard. There is **no login** (per the brief), so it is unprotected here; a real deployment would put auth in front of it.
 
-## API (exact contract from the brief)
+## API (the brief's exact contract, plus bonuses)
 
 | # | Method | Path | Purpose |
 |---|---|---|---|
@@ -166,7 +167,7 @@ It creates a branch, a program, 100 students, then fires **1,000 full-due paymen
 
 ```json
 {
-  "branchCode": "79",
+  "branchCode": "15",
   "students": 100,
   "paymentsAttempted": 1000,
   "created": 100,
