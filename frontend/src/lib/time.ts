@@ -10,7 +10,7 @@ export function bdTime(iso: string | null | undefined): string {
     .toISOString().slice(0, 16).replace('T', ' ')
 }
 
-/** Today's date in Dhaka — NOT the browser's or the server's UTC date. */
+/** Today's date in Dhaka - NOT the browser's or the server's UTC date. */
 export function dhakaToday(): string {
   return new Date(Date.now() + DHAKA_OFFSET_MS).toISOString().slice(0, 10)
 }

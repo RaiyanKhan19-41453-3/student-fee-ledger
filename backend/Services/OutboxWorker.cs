@@ -30,7 +30,7 @@ public sealed class OutboxWorker(IServiceScopeFactory scopes, ILogger<OutboxWork
                     "ORDER BY \"CreatedAt\" FOR UPDATE SKIP LOCKED LIMIT 20").ToListAsync(ct);
                 foreach (var ev in pending)
                 {
-                    // local dispatch stand-in — swap for a broker publisher in production
+                    // local dispatch stand-in - swap for a broker publisher in production
                     ev.Published = true;
                     ev.Attempts++;
                     logger.LogInformation("Dispatched {Type} {Id}", ev.Type, ev.Id);

@@ -46,7 +46,7 @@ test('cashier flow: admission → payment → reversal → collection → receip
   // The E2E stack persists between runs: explicitly select THIS run's branch.
   const branchSelect = page.locator('header').getByRole('textbox')
   await branchSelect.click()
-  await page.getByRole('option', { name: new RegExp(`^${branch.code} — `) }).click()
+  await page.getByRole('option', { name: new RegExp(`^${branch.code} - `) }).click()
   await expect(branchSelect).toHaveValue(new RegExp(branch.code))
 
   await page.getByLabel('Student name').fill('E2E Student')
@@ -57,7 +57,7 @@ test('cashier flow: admission → payment → reversal → collection → receip
   await page.getByRole('button', { name: 'Save admission' }).click()
 
   await expect(page.getByText('Admission saved.')).toBeVisible()
-  await expect(page.getByText('Preview — E2E Student')).toBeVisible()
+  await expect(page.getByText('Preview - E2E Student')).toBeVisible()
 
   const found = await api<{ id: string }[]>('/students?search=' + mobile)
   const studentId = found.data[0].id

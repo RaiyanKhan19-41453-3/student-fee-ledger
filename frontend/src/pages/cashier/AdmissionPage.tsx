@@ -95,7 +95,7 @@ export default function AdmissionPage() {
       // Display-only split of the one rounded total discount; stored totals are authoritative.
       const shares = allocateDiscount(preview.courses.map(c => c.feeAmount), preview.discountAmount)
       return <Paper p="md" withBorder radius="md">
-        <Title order={5}>Preview — {preview.studentName}</Title>
+        <Title order={5}>Preview - {preview.studentName}</Title>
         <ScrollTable mt="sm">
           <Table.Thead><Table.Tr><Table.Th>Course</Table.Th><Table.Th>Fee (snapshot)</Table.Th><Table.Th>Discount</Table.Th><Table.Th>Payable</Table.Th></Table.Tr></Table.Thead>
           <Table.Tbody>

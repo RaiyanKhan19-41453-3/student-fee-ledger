@@ -45,7 +45,7 @@ public class ConnectionStringUnitTests
 
 /// <summary>
 /// Pure unit tests: no server, no PostgreSQL. ICacheService and ILogger are mocked,
-/// and an in-memory DbContext isolates the domain logic — the "unit testing with
+/// and an in-memory DbContext isolates the domain logic - the "unit testing with
 /// mocking" practice called out in the job description.
 /// </summary>
 public class MoneyUnitTests

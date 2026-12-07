@@ -44,7 +44,7 @@ export default function ProgramForm() {
         onChange={e => setName(e.target.value)} />
 
       <Text size="sm" fw={500} mt="sm">Courses</Text>
-      {draft.length === 0 && <Text size="xs" c="dimmed">No courses yet — add at least one.</Text>}
+      {draft.length === 0 && <Text size="xs" c="dimmed">No courses yet - add at least one.</Text>}
       {draft.map((row, i) => (
         <Group key={i} align="flex-end" mt="xs" wrap="nowrap">
           <TextInput label={i === 0 ? 'Course name' : undefined} placeholder="Frontend"

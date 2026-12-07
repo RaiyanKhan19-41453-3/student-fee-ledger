@@ -30,7 +30,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
 {
     static string NewId(string p) => p + Guid.NewGuid().ToString("N")[0..12].ToLowerInvariant();
 
-    // Bangladesh is permanently UTC+6 (no DST) — fixed offset, no tzdata dependency.
+    // Bangladesh is permanently UTC+6 (no DST) - fixed offset, no tzdata dependency.
     static readonly TimeSpan DhakaOffset = TimeSpan.FromHours(6);
     static (DateTime Start, DateTime End) DhakaDayRangeUtc(string yyyyMmDd)
     {
@@ -336,7 +336,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
 
             try
             {
-                await db.SaveChangesAsync();   // counter + payment + outbox — all or nothing
+                await db.SaveChangesAsync();   // counter + payment + outbox - all or nothing
             }
             catch (DbUpdateException ex) when (idempotencyKey is not null && IsUniqueViolationOn(ex, "IdempotencyKey"))
             {
@@ -415,7 +415,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
                 Reason = reason, ReversedAt = DateTime.UtcNow
             };
             db.Reversals.Add(r);
-            // The Payment row is NEVER touched — not even a flag. Its reversal
+            // The Payment row is NEVER touched - not even a flag. Its reversal
             // status is derived from this Reversal row everywhere it is read.
             await OutboxAsync("PaymentReversed",
                 new { r.Id, paymentId, payment.BranchId, payment.Amount, r.ReversedAt });

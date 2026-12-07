@@ -1,5 +1,5 @@
 /**
- * Load test for the fee ledger — targets the riskiest rule:
+ * Load test for the fee ledger - targets the riskiest rule:
  * gap-free, branch-coded, duplicate-free receipt numbers under concurrency,
  * plus no overpayment when many cashiers hit the same student.
  *
@@ -56,7 +56,7 @@ async function api(path, opts = {}) {
   }
 
   // 1000 payment attempts of the FULL due (1000) through a concurrent worker
-  // pool (10 attempts per student) — exactly one per student can succeed.
+  // pool (10 attempts per student) - exactly one per student can succeed.
   let created = 0, rejected = 0, other = 0;
   const others = {};
   const jobs = [];

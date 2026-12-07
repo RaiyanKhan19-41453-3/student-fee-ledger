@@ -57,7 +57,7 @@ public sealed class CacheService : ICacheService
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Redis unavailable — running without cache");
+            _logger.LogWarning(ex, "Redis unavailable - running without cache");
             _redis = null;
         }
     }

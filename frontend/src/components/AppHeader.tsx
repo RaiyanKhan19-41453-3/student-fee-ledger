@@ -39,7 +39,7 @@ export default function AppHeader() {
           <Text size="sm" c="dimmed">Cashier branch</Text>
           {branchesQ.isError
             ? <Text c="red" size="sm">Cannot load branches</Text>
-            : <Select data={branches.map(b => ({ value: b.id, label: `${b.code} — ${b.name}` }))}
+            : <Select data={branches.map(b => ({ value: b.id, label: `${b.code} - ${b.name}` }))}
                 value={branch?.id ?? null} placeholder="Select branch" w={260}
                 onChange={(v: string | null) => selectBranch(branches.find(x => x.id === v) ?? null)} />}
           <Button component={Link} to="/admin" variant="light">Admin</Button>

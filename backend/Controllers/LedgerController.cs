@@ -42,7 +42,7 @@ public sealed class LedgerController(ILedgerService svc) : ControllerBase
     [HttpGet("/students/{studentId}")]
     public async Task<IActionResult> Student(string studentId) => Ok(await svc.GetStudentAsync(studentId));
 
-    // 9 payment (branch comes from X-Branch-Id header — cashier's selected branch)
+    // 9 payment (branch comes from X-Branch-Id header - cashier's selected branch)
     [HttpPost("/students/{studentId}/payments")]
     public async Task<IActionResult> Pay(string studentId, [FromBody] CreatePaymentRequest req)
     {

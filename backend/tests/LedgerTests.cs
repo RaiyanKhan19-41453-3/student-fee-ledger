@@ -107,7 +107,7 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         Assert.Equal(750, detail.Enrollment.DiscountAmount);
         Assert.Equal(2250, detail.Enrollment.TotalPayable);
 
-        // change course fee — old enrollment must not change
+        // change course fee - old enrollment must not change
         var patch = await c.PatchAsJsonAsync($"/courses/{c1}", new { feeAmount = 9999 });
         Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
         var again = await c.GetFromJsonAsync<Envelope>($"/students/{sid}");
@@ -373,7 +373,7 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         {
             var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
             before = Snapshot(await db.Payments.AsNoTracking().FirstAsync(x => x.Id == pay.Id));
-            // no status column exists at all — reversal state lives only in Reversals
+            // no status column exists at all - reversal state lives only in Reversals
             Assert.Null(db.Model.FindEntityType(typeof(Payment))!.FindProperty("IsReversed"));
         }
 

@@ -100,7 +100,7 @@ public class EnrollmentCourse
     public string EnrollmentId { get; set; } = string.Empty;
     public string CourseId { get; set; } = string.Empty;
     public string CourseName { get; set; } = string.Empty;
-    public long FeeAmount { get; set; }   // snapshot — never changes
+    public long FeeAmount { get; set; }   // snapshot - never changes
     public Enrollment Enrollment { get; set; } = null!;
 }
 
@@ -140,7 +140,7 @@ public class Reversal
     public Payment Payment { get; set; } = null!;
 }
 
-/// <summary>Transactional outbox — domain events written in the same DB transaction.
+/// <summary>Transactional outbox - domain events written in the same DB transaction.
 /// A production worker would publish to RabbitMQ/Kafka; here it is drained locally.</summary>
 public class OutboxEvent
 {

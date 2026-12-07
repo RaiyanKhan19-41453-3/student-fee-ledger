@@ -1,4 +1,4 @@
-# Student Fee & Due Ledger — README
+# Student Fee & Due Ledger - README
 
 A production-style **Student Fee & Due Ledger** for an IT training institute with multiple branches.
 Cashiers enroll students, collect fees, issue gap-free branch-coded receipts, reverse mistakes,
@@ -30,14 +30,14 @@ docker compose up --build
 ```
 
 - Frontend: http://localhost:5173
-- Backend: http://localhost:8080 — health `/health`, OpenAPI `/openapi/v1.json`
+- Backend: http://localhost:8080 - health `/health`, OpenAPI `/openapi/v1.json`
 
 Stop with `docker compose down`; add `-v` to also erase the database and Redis data.
 
 Database and Redis connections are environment variables: `DATABASE_URL` (key-value or `postgres://`
 URI) or `ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__ConnectionString`. Browser origins are an allowlist: localhost/127.0.0.1 by default, or set `CORS_ORIGINS` (comma separated) for a deployed frontend.
 
-**No login** — pick your branch from the dropdown at the top; payments are recorded under it.
+**No login** - pick your branch from the dropdown at the top; payments are recorded under it.
 
 ## Screens
 
@@ -79,8 +79,8 @@ reversal only (409 on second); collection day = Asia/Dhaka (UTC+6) regardless of
 
 This repo also includes what a client deployment needs beyond the assignment:
 
-- **Idempotent payments** — an optional `Idempotency-Key` header; a retry returns the original payment (200) instead of creating a second one.
-- **Printable receipts** — `/receipts/:receiptNo` in the UI, reachable from student details and the collection report, with print-only styling.
+- **Idempotent payments** - an optional `Idempotency-Key` header; a retry returns the original payment (200) instead of creating a second one.
+- **Printable receipts** - `/receipts/:receiptNo` in the UI, reachable from student details and the collection report, with print-only styling.
 - **Structured logs + correlation id** (`X-Request-Id`), health endpoints reporting PostgreSQL and Redis.
 - **nginx** serving the built SPA as a non-root container (with React Router fallback), and base images pinned to verified versions.
 - **Runbook** in [`OPERATIONS.md`](OPERATIONS.md) plus `scripts/backup.sh` / `scripts/restore.sh`.
@@ -89,7 +89,7 @@ Still required before a real go-live: authentication/roles (the brief forbids a 
 
 ## Tests
 
-38 backend tests — 28 xUnit integration tests against a real PostgreSQL plus 10 unit cases
+38 backend tests - 28 xUnit integration tests against a real PostgreSQL plus 10 unit cases
 (mocked cache/logger with Moq, in-memory DbContext, connection-string parsing). Integration coverage: discount rounding, fee snapshot immutability,
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
@@ -162,7 +162,7 @@ Existing local databases are upgraded by the included migrations (`DropPaymentIs
 
 ## Load test
 
-Same command on every OS, no Node needed — it runs inside the Compose network (the app stack is
+Same command on every OS, no Node needed - it runs inside the Compose network (the app stack is
 started if it is not already running):
 
 ```bash

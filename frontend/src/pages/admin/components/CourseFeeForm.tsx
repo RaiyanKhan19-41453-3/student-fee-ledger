@@ -18,7 +18,7 @@ export default function CourseFeeForm({ programs }: { programs: Program[] }) {
       apiFetch<Program>(`/courses/${courseId}`, { method: 'PATCH', body: { feeAmount } }),
     onSuccess: () => {
       setCourseId(null); setAmount(0)
-      setNotice('Fee updated — existing students unchanged.')
+      setNotice('Fee updated - existing students unchanged.')
       void qc.invalidateQueries({ queryKey: queryKeys.programs })
     },
     onError: e => setErr(friendlyMessage(e)),
@@ -28,7 +28,7 @@ export default function CourseFeeForm({ programs }: { programs: Program[] }) {
     <Paper p="md" withBorder radius="md">
       <Title order={5} mb="sm">Change course fee</Title>
       <Select label="Course"
-        data={programs.flatMap(p => p.courses.map(c => ({ value: c.id, label: `${c.name} — ${money(c.feeAmount)}` })))}
+        data={programs.flatMap(p => p.courses.map(c => ({ value: c.id, label: `${c.name} - ${money(c.feeAmount)}` })))}
         value={courseId} onChange={setCourseId} />
       <NumberInput label="New fee" min={1} mt="sm" decimalScale={0} allowDecimal={false}
         value={amount} onChange={setAmount} />

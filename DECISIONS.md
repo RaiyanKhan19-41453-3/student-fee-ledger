@@ -1,4 +1,4 @@
-# Student Fee & Due Ledger — Decisions
+# Student Fee & Due Ledger - Decisions
 
 Where the brief was silent, these are the choices made and why. Also notes production changes.
 
@@ -12,7 +12,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 ## Receipt numbers (the audit-critical rule)
 
 5. **Format:** `branch code (2 digits) + zero-padded 8-digit sequence = exactly 10 digits`. The branch is identifiable from the number, as required. Codes are unique per branch.
-6. **Gap-free and duplicate-free:** each branch has a `Counters` row with `LastNumber`. In `POST /students/{id}/payments`, the counter row and the enrollment row are locked with `SELECT ... FOR UPDATE` inside one transaction. The counter is incremented and the payment (with its receipt number) is inserted in the **same `SaveChangesAsync`**. If anything fails, the whole transaction rolls back, so the number is never burned. Failed/overpaid attempts therefore leave no gap — verified in the load test.
+6. **Gap-free and duplicate-free:** each branch has a `Counters` row with `LastNumber`. In `POST /students/{id}/payments`, the counter row and the enrollment row are locked with `SELECT ... FOR UPDATE` inside one transaction. The counter is incremented and the payment (with its receipt number) is inserted in the **same `SaveChangesAsync`**. If anything fails, the whole transaction rolls back, so the number is never burned. Failed/overpaid attempts therefore leave no gap - verified in the load test.
 7. **No reuse after reversal:** a reversed payment keeps its receipt number; no counter is decremented. Reversal is a separate immutable row, unique per payment.
 
 ## Concurrency & immutability
@@ -24,8 +24,8 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 
 ## Dates & reports (Asia/Dhaka)
 
-12. **Bangladesh is permanently UTC+6 (no DST).** A day boundary is computed as `DateOnly 00:00 − 6h` in UTC — no `TimeZoneInfo`/tzdata dependency, correct regardless of server timezone. Verified by running the full suite under `TZ=UTC`, `America/New_York` and `Asia/Dhaka` (38/38 in each), including a timestamp sent with a `+06:00` offset.
-13. **Collection report** for a Dhaka day = payments whose `receivedAt` falls in that Dhaka day **minus** reversals whose `ReversedAt` falls in that same day, attributed to the **original payment's branch**. This satisfies "reversal counted on the reversal day at the original branch" and "a later reversal never rewrites a past report" — the historical payment row is untouched; only the reversal day's report shows the negative entry. (A *new* backdated payment does land on its entered day; see item 47.)
+12. **Bangladesh is permanently UTC+6 (no DST).** A day boundary is computed as `DateOnly 00:00 − 6h` in UTC - no `TimeZoneInfo`/tzdata dependency, correct regardless of server timezone. Verified by running the full suite under `TZ=UTC`, `America/New_York` and `Asia/Dhaka` (38/38 in each), including a timestamp sent with a `+06:00` offset.
+13. **Collection report** for a Dhaka day = payments whose `receivedAt` falls in that Dhaka day **minus** reversals whose `ReversedAt` falls in that same day, attributed to the **original payment's branch**. This satisfies "reversal counted on the reversal day at the original branch" and "a later reversal never rewrites a past report" - the historical payment row is untouched; only the reversal day's report shows the negative entry. (A *new* backdated payment does land on its entered day; see item 47.)
 14. **UI shows all times converted to UTC+6** (`bdTime()` helper), independent of the cashier's computer timezone.
 
 ## Redis usage
@@ -42,19 +42,19 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 
 ## Bonuses delivered
 
-21. **Branch due report** `GET /branches/{id}/dues` — total due split by program.
-22. **Own load test** `loadtest/loadtest.js` — 1,000 payment attempts through a 50-worker concurrent pool; results in README.
+21. **Branch due report** `GET /branches/{id}/dues` - total due split by program.
+22. **Own load test** `loadtest/loadtest.js` - 1,000 payment attempts through a 50-worker concurrent pool; results in README.
 
 ## Corrections found in the second audit (important)
 
 23. **Payments are now truly immutable.** The first version had a `Payment.IsReversed` boolean that the reversal flipped. The brief says a payment "মোছা বা বদলানো যাবে না" (cannot be deleted or changed), so even a status flag is a mutation. The column was dropped in migration `DropPaymentIsReversedFlag`. Reversal state is derived *only* from the existence of a `Reversal` row (`NOT EXISTS` in due sums; a `HashSet` of reversed IDs on the details screen). A test snapshots every payment column before/after reversal and asserts equality, and asserts the EF model has no such property.
-24. **Cross-day reversal reporting fixed.** The first collection query looked for reversals of payments *received on that day*. That silently dropped the exact case the brief describes — a payment received yesterday and reversed today. The query now selects reversals by `ReversedAt` day **and** the original payment's `BranchId`, independent of when the payment was received. Yesterday's report stays unchanged; today's shows the negative entry.
+24. **Cross-day reversal reporting fixed.** The first collection query looked for reversals of payments *received on that day*. That silently dropped the exact case the brief describes - a payment received yesterday and reversed today. The query now selects reversals by `ReversedAt` day **and** the original payment's `BranchId`, independent of when the payment was received. Yesterday's report stays unchanged; today's shows the negative entry.
 25. **`receivedAt` must carry a timezone.** A bare local DateTime would be interpreted in the *server's* timezone and could land on the wrong Dhaka day. Unspecified-kind values are rejected with a friendly 400; UI sends explicit UTC (`Z`) instants.
-26. **All Dhaka-date UI conversions are explicit.** The collection date defaults to `dhakaToday()` (UTC+6 calendar date, not the browser's UTC date). `datetime-local` input is parsed as Dhaka wall-clock components and converted to UTC — using `new Date(value).toISOString()` would have interpreted it in the cashier's PC timezone. Four Vitest tests cover these conversions.
+26. **All Dhaka-date UI conversions are explicit.** The collection date defaults to `dhakaToday()` (UTC+6 calendar date, not the browser's UTC date). `datetime-local` input is parsed as Dhaka wall-clock components and converted to UTC - using `new Date(value).toISOString()` would have interpreted it in the cashier's PC timezone. Four Vitest tests cover these conversions.
 27. **Double-click protection uses a ref lock, not just a disabled button.** React state updates are asynchronous; two fast clicks could both pass the `busy` check. `actionLock.current` is set synchronously before the async work starts.
 28. **Validation errors are readable.** ASP.NET model binding originally returned `{ errors: { field: [msg] } }`; the API now normalizes it to `{ error, message }` (item 63) and the client handles both shapes, showing the first real message in the alert instead of a raw "Request failed (400)". An error boundary guarantees no blank page on a render failure.
-29. **Outbox draining is multi-instance safe** because `FOR UPDATE SKIP LOCKED` gives each app instance a disjoint batch — provided the claim and update run in one transaction, as fixed in item 43.
-30. **No arbitrary 500-student cap** on `/students` — the brief says "সব student" (all students).
+29. **Outbox draining is multi-instance safe** because `FOR UPDATE SKIP LOCKED` gives each app instance a disjoint batch - provided the claim and update run in one transaction, as fixed in item 43.
+30. **No arbitrary 500-student cap** on `/students` - the brief says "সব student" (all students).
 
 ## Third audit (actual re-check, not from memory)
 
@@ -72,7 +72,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 39. **Duplicate course names inside one program return 400** instead of a 500 from the `(ProgramId, Name)` unique index.
 40. **CI restore fixed.** The workflow restored only the main project, then ran `dotnet test tests/... --no-restore`, which cannot work for an unrestored test project. The test step now restores.
 41. **Cached report timestamps were checked, not assumed.** Redis round-trips `DateTime` values; a probe compared DB-served and cache-served collection JSON and confirmed `Z`/UTC is preserved, so no converter is needed.
-42. **Docs corrected:** an earlier claim of a separate Repository layer was inaccurate — the layering is Controller → Service → EF Core DbContext (DbSets as repositories, DbContext as unit of work).
+42. **Docs corrected:** an earlier claim of a separate Repository layer was inaccurate - the layering is Controller → Service → EF Core DbContext (DbSets as repositories, DbContext as unit of work).
 
 ## Fifth audit
 
@@ -169,6 +169,6 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 - Move receipts to a dedicated allocation service/table per branch with advisory locks if a single branch exceeds ~1k payments/sec.
 - Object storage for receipts (PDF) instead of returning rows only.
 - Replace the local outbox drain with a real broker publisher + dead-letter queue.
-- Add authentication/roles (cashier vs admin) — the brief explicitly says no login.
+- Add authentication/roles (cashier vs admin) - the brief explicitly says no login.
 - Read replicas for collection reports; partition `Payments` by month.
 - Observability: metrics on receipt allocation latency, lock wait time, and outbox backlog; alert on any receipt gap (auditors treat gaps as theft).
