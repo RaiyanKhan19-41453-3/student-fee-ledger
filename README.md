@@ -13,12 +13,12 @@ Windows (PowerShell, CMD or WSL):
 |---|---|---|
 | Docker Engine or Docker Desktop, with **Compose v2** | running the app and the tests | `docker compose version` must work |
 | Free ports `8080` and `5173` (configurable) | the app | `BACKEND_PORT`, `FRONTEND_PORT` |
-| Node 22 (optional) | only if you run the load test on the host | `node --version` |
+| Node 18+ (optional) | only if you run the load test or frontend tests on the host | verified with Node 22 and 26 |
 
 What does **not** work:
 - Docker without the Compose v2 plugin (`docker-compose` v1 is not used).
 - The **.NET 8 SDK**: the backend targets `net10.0` (any .NET 10 SDK works).
-- **Node < 18** for the frontend tooling (Node 22 is what is tested).
+- **Node older than 18** for the frontend tooling (Vite 6 requires Node 18+).
 - Running the app without Docker unless you install PostgreSQL and Redis yourself.
 
 The Docker commands below were verified on Linux; they use the same Compose syntax on every OS.
@@ -108,28 +108,28 @@ No .NET SDK, Node or PostgreSQL is needed on the host for this.
 
 ### Or run them on the host
 
-Requires the **.NET 10 SDK**, **Node 22** and a reachable PostgreSQL (Redis is not needed).
-Start a database if you do not have one: `docker run --rm -d --name ledger-test-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_USER=postgres -e POSTGRES_DB=ledger -p 5432:5432 postgres:16.15-alpine`.
+Requires the **.NET 10 SDK**, **Node 18+** and a reachable PostgreSQL (Redis is not needed).
+Start a database if you do not have one: `docker run --rm -d --name ledger-test-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_USER=postgres -e POSTGRES_DB=ledger -p 55432:5432 postgres:16.15-alpine` (port 55432 avoids clashing with an existing PostgreSQL on 5432; if it is busy, change both the port and `DATABASE_URL`).
 
 Backend (the env-var syntax differs per shell):
 
 ```bash
 # Linux / macOS (bash, zsh)
 cd backend
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/ledger dotnet test tests/Ledger.Tests.csproj
+DATABASE_URL=postgres://postgres:postgres@localhost:55432/ledger dotnet test tests/Ledger.Tests.csproj
 ```
 
 ```powershell
 # Windows PowerShell
 cd backend
-$env:DATABASE_URL="postgres://postgres:postgres@localhost:5432/ledger"
+$env:DATABASE_URL="postgres://postgres:postgres@localhost:55432/ledger"
 dotnet test tests/Ledger.Tests.csproj
 ```
 
 ```bat
 :: Windows CMD
 cd backend
-set DATABASE_URL=postgres://postgres:postgres@localhost:5432/ledger
+set DATABASE_URL=postgres://postgres:postgres@localhost:55432/ledger
 dotnet test tests/Ledger.Tests.csproj
 ```
 
@@ -154,7 +154,7 @@ started if it is not already running):
 docker compose --profile loadtest run --rm loadtest
 ```
 
-If you prefer to run it on the host, you need Node 22 and the app running:
+If you prefer to run it on the host, you need Node 18+ and the app running:
 
 ```bash
 node loadtest/loadtest.js http://localhost:8080
