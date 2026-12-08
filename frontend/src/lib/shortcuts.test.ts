@@ -5,7 +5,7 @@ describe('keyboard shortcuts', () => {
   it('maps Alt+number to routes', () => {
     expect(pathForShortcut('1')).toBe('/')
     expect(pathForShortcut('2')).toBe('/students')
-    expect(pathForShortcut('4')).toBe('/dashboard')
+    expect(pathForShortcut('4')).toBe('/admin/dashboard')
     expect(pathForShortcut('5')).toBe('/admin')
   })
 

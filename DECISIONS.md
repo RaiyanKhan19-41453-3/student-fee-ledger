@@ -208,6 +208,8 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 122. **Every screen was restyled** (header with brand mark, icon navigation, admission split into form and live preview, stat cards on details/collection/dashboard, receipt styled as a receipt), **without changing labels or flows** that tests and cashiers rely on; the Playwright suite still passes.
 123. **Responsive check:** all seven routes were measured at a 390 px viewport with no horizontal overflow.
 
+124. **The all-branch dashboard belongs to the admin area** (`/admin/dashboard`), not the cashier navigation: it exposes every branch's collection and company totals. With no login in the brief this is placement, not access control, but the structure states the intent. A cashier's own branch day remains on the Daily collection page.
+
 ## What would change in production
 
 - Real payment gateway integration with settlement reconciliation (server-side idempotency already exists, item 73).

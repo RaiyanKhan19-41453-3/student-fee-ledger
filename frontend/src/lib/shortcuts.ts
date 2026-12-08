@@ -9,7 +9,7 @@ export const SHORTCUTS: Shortcut[] = [
   { keys: 'Alt+1', label: 'Admission', path: '/' },
   { keys: 'Alt+2', label: 'Students', path: '/students' },
   { keys: 'Alt+3', label: 'Daily collection', path: '/collection' },
-  { keys: 'Alt+4', label: 'Dashboard', path: '/dashboard' },
+  { keys: 'Alt+4', label: 'Dashboard', path: '/admin/dashboard' },
   { keys: 'Alt+5', label: 'Admin', path: '/admin' },
 ]
 

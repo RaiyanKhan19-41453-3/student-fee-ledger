@@ -1,5 +1,6 @@
+import { Link } from 'react-router-dom'
 import { useQueries } from '@tanstack/react-query'
-import { Badge, Group, Paper, SimpleGrid, Skeleton, Text } from '@mantine/core'
+import { Badge, Button, Group, Paper, SimpleGrid, Skeleton, Text } from '@mantine/core'
 import { IconArrowDownRight, IconArrowUpRight, IconBuildingBank, IconCash } from '@tabler/icons-react'
 import { apiFetch, friendlyMessage, money } from '../../lib/api'
 import { dhakaToday } from '../../lib/time'
@@ -30,7 +31,9 @@ export default function DashboardPage() {
   const reversed = rows.reduce((a, r) => a + (r.report?.totalReversed ?? 0), 0)
 
   return <>
-    <PageHeader title="Dashboard" subtitle={`Today at a glance · ${today} (Dhaka)`} />
+    <PageHeader title="Dashboard" subtitle={`Today at a glance · ${today} (Dhaka)`}>
+      <Button component={Link} to="/admin" variant="subtle">← Admin setup</Button>
+    </PageHeader>
 
     <SimpleGrid cols={{ base: 1, sm: 3 }} mb="lg">
       <StatCard label="Collected today" value={money(collected)} color="teal" icon={<IconArrowUpRight size={20} />} />
