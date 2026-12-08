@@ -110,7 +110,7 @@ export default function CollectionPage() {
       {dueReport.byProgram.length === 0 && <Text c="dimmed" size="sm">No enrollments at this branch.</Text>}
       {dueReport.byProgram.map(p => <Group key={p.programId} justify="space-between" py={4}>
         <Group gap="xs"><IconChartPie size={15} color="var(--mantine-color-dimmed)" /><Text>{p.programName}</Text></Group>
-        <Text size="sm" c="dimmed">{p.students} students · <span className="num">{money(p.due)}</span></Text>
+        <Text size="sm" c="dimmed">{p.enrollments} admissions · <span className="num">{money(p.due)}</span></Text>
       </Group>)}
     </Paper>}
   </>

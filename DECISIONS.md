@@ -56,6 +56,7 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
 - **PostgreSQL is the only source of truth.** Receipts, locks and totals live there; Redis is a cache.
 - **Each instance caps its Npgsql pool at 20** by default: replicas times pool must stay under
   `max_connections`, which was a real failure (500s) at 3 x 100.
+- **Reports read one snapshot.** Collection reports, the student list and the due report run their queries in a REPEATABLE READ transaction, so totals and rows cannot come from different database states.
 - **The transactional outbox** writes domain events in the same transaction. Workers claim with
   `FOR UPDATE SKIP LOCKED` inside a transaction, so instances do not double-dispatch.
 - **Connection configuration precedence:** `ConnectionStrings__DefaultConnection`, then
@@ -85,6 +86,8 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
 
 - **Search is a case-insensitive literal substring** on the enrollment's name or mobile
   (`lower` plus `strpos`), so `%` and `_` are not wildcards.
+- **The branch due report counts admissions, not people.** Siblings can share a mobile, so the metric is `enrollments` and the UI says "admissions".
+- **A student's reversal list is scoped to the current payment page**, because the history is unbounded.
 - **List endpoints are server-paged on request** (`page`/`pageSize`, with totals in
   `X-Total-Count`, `X-Payments-Total-Count` or the collection body), and return everything
   without those parameters, which preserves the brief's contract. Queries use deterministic

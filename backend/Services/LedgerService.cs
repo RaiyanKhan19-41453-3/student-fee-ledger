@@ -100,11 +100,11 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
 
     public async Task<List<BranchResponse>> GetBranchesAsync()
     {
-        var cached = await cache.GetBranchesAsync();
+        var (version, cached) = await cache.GetBranchesAsync();
         if (cached is not null) return cached;
         var list = await db.Branches.AsNoTracking().OrderBy(b => b.Code)
             .Select(b => new BranchResponse(b.Id, b.Code, b.Name)).ToListAsync();
-        await cache.SetBranchesAsync(list);
+        await cache.SetBranchesAsync(version, list);
         return list;
     }
 
@@ -140,10 +140,10 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         // The unpaged list is cached (dropdowns need it); paged reads hit the DB.
         if (page is null || pageSize is null)
         {
-            var cached = await cache.GetProgramsAsync();
+            var (version, cached) = await cache.GetProgramsAsync();
             if (cached is not null) return (cached, cached.Count);
             var all = await Project(db.Programs.AsNoTracking().OrderBy(p => p.Name)).ToListAsync();
-            await cache.SetProgramsAsync(all);
+            await cache.SetProgramsAsync(version, all);
             return (all, all.Count);
         }
 
@@ -234,6 +234,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     public async Task<(List<StudentSummaryResponse> Items, int Total)> GetStudentsAsync(
         string? search, int? page = null, int? pageSize = null)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
         var q = db.Enrollments.AsNoTracking().Include(e => e.TrainingProgram).AsQueryable();
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -264,6 +265,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             return new StudentSummaryResponse(e.Id, e.StudentName, e.Mobile,
                 e.TrainingProgram?.Name ?? "", e.TotalPayable, paid, e.TotalPayable - paid);
         }).ToList();
+        await tx.CommitAsync();
         return (items, total);
     }
 
@@ -287,8 +289,11 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             pageQ = pageQ.Skip((paymentsPage.Value - 1) * paymentsPageSize.Value).Take(paymentsPageSize.Value);
         var payments = await pageQ.ToListAsync();
 
-        var reversals = await db.Reversals.AsNoTracking()
-            .Where(r => r.Payment.EnrollmentId == studentId)
+        // Only the reversals of the payments on this page: the history is
+        // unbounded, the response should not be.
+        var pageIds = payments.Select(p => p.Id).ToList();
+        var reversals = pageIds.Count == 0 ? new List<Reversal>() : await db.Reversals.AsNoTracking()
+            .Where(r => pageIds.Contains(r.PaymentId))
             .OrderBy(r => r.ReversedAt).ToListAsync();
         var reversedIds = reversals.Select(r => r.PaymentId).ToHashSet();
 
@@ -468,6 +473,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         int? paymentsPage = null, int? paymentsPageSize = null,
         int? reversalsPage = null, int? reversalsPageSize = null)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
         if (!await db.Branches.AnyAsync(b => b.Id == branchId))
             throw new NotFoundException("Branch not found.");
 
@@ -497,6 +503,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             revPage = revPage.Skip((reversalsPage.Value - 1) * reversalsPageSize.Value).Take(reversalsPageSize.Value);
         var reversals = await revPage.ToListAsync();
 
+        await tx.CommitAsync();
         return new CollectionResponse(
             branchId, date, "Asia/Dhaka (UTC+6)",
             collected, reversed, collected - reversed,
@@ -510,6 +517,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     // ── bonus: branch due by program ─────────────────────────────────────────
     public async Task<BranchDueResponse> GetBranchDueAsync(string branchId)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
         var branch = await db.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == branchId)
                      ?? throw new NotFoundException("Branch not found.");
         var students = await db.Enrollments.AsNoTracking().Include(e => e.TrainingProgram)
@@ -526,7 +534,8 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         var groups = students.GroupBy(e => e.ProgramId).Select(g => new ProgramDueRow(
             g.Key, g.First().TrainingProgram?.Name ?? "",
             g.Sum(e => e.TotalPayable - paidMap.GetValueOrDefault(e.Id)),
-            g.Select(e => e.StudentId).Distinct().Count())).ToList();
+            g.Count())).ToList();
+        await tx.CommitAsync();
         return new BranchDueResponse(branchId, branch.Name, groups.Sum(g => g.Due), groups);
     }
 }

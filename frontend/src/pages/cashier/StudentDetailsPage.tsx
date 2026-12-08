@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -20,7 +20,6 @@ import type { Payment, Reversal } from '../../lib/types'
 interface PaymentForm {
   amount?: number | string
   receivedAt?: string
-  reason?: string
 }
 
 export default function StudentDetailsPage() {
@@ -32,7 +31,7 @@ export default function StudentDetailsPage() {
   const qc = useQueryClient()
   const [form, setForm] = useState<PaymentForm>({})
   const [lastPayment, setLastPayment] = useState<Payment | null>(null)
-  const [pendingReverse, setPendingReverse] = useState<string | null>(null)
+  const [reverseDraft, setReverseDraft] = useState<{ paymentId: string; reason: string } | null>(null)
   // One key per logical payment attempt: a retry after a timeout cannot double-charge.
   const paymentKey = useRef<string | null>(null)
 
@@ -60,7 +59,7 @@ export default function StudentDetailsPage() {
     mutationFn: ({ paymentId, reason }) => apiFetch<Reversal>(`/payments/${paymentId}/reversal`, {
       method: 'POST', body: { reason }
     }),
-    onSuccess: () => { setForm({}); setPendingReverse(null); setNotice('Payment reversed.'); refresh() },
+    onSuccess: () => { setReverseDraft(null); setNotice('Payment reversed.'); refresh() },
     onError: e => setErr(friendlyMessage(e)),
   })
 
@@ -136,16 +135,14 @@ export default function StudentDetailsPage() {
           <Group justify="space-between" mb="xs">
             <Title order={5}>Payments &amp; reversals</Title>
           </Group>
-          <TextInput mb="md" label="Reason for the next reversal (required)"
-            placeholder="e.g. Wrong student / wrong amount"
-            value={form.reason ?? ''} onChange={ev => setForm({ ...form, reason: ev.target.value })} />
           <ScrollTable striped>
             <Table.Thead><Table.Tr>
               <Table.Th>Receipt</Table.Th><Table.Th>Branch</Table.Th><Table.Th ta="right">Amount</Table.Th>
               <Table.Th>Received (Dhaka)</Table.Th><Table.Th>Status</Table.Th><Table.Th />
             </Table.Tr></Table.Thead>
             <Table.Tbody>{detail.payments.map(p => (
-              <Table.Tr key={p.id}>
+            <Fragment key={p.id}>
+              <Table.Tr>
                 <Table.Td className="mono">{p.receiptNo}</Table.Td><Table.Td>{branchLabel(p.branchId)}</Table.Td>
                 <Table.Td ta="right" className="num">{money(p.amount)}</Table.Td>
                 <Table.Td>{bdTime(p.receivedAt)}</Table.Td>
@@ -158,18 +155,40 @@ export default function StudentDetailsPage() {
                 <Table.Td>
                   <Group gap="xs" wrap="nowrap">
                     <Button component={Link} to={`/receipts/${p.receiptNo}`} size="xs" variant="subtle">Print</Button>
-                    {!p.isReversed && (pendingReverse === p.id
-                      ? <>
-                          <Button size="xs" color="red" loading={reverse.isPending} disabled={!form.reason?.trim()}
-                            onClick={() => reverse.mutateGuarded({ paymentId: p.id, reason: form.reason ?? '' })}>Confirm</Button>
-                          <Button size="xs" variant="subtle" onClick={() => setPendingReverse(null)}>Cancel</Button>
-                        </>
-                      : <Button size="xs" variant="light" color="red" disabled={!form.reason?.trim()}
-                          onClick={() => setPendingReverse(p.id)}>Reverse</Button>)}
+                    {!p.isReversed && reverseDraft?.paymentId !== p.id &&
+                      <Button size="xs" variant="light" color="red"
+                        onClick={() => setReverseDraft({ paymentId: p.id, reason: '' })}>Reverse</Button>}
                   </Group>
                 </Table.Td>
               </Table.Tr>
-            ))}</Table.Tbody>
+              {reverseDraft?.paymentId === p.id && (
+                <Table.Tr>
+                  <Table.Td colSpan={6}>
+                    <Paper p="md" withBorder radius="md">
+                      <Text fw={600}>Reverse receipt {p.receiptNo}?</Text>
+                      <Text size="sm">Amount {money(p.amount)} · Original branch {branchLabel(p.branchId)}</Text>
+                      <Text size="sm" c="red" fw={500}>
+                        This cannot be undone. The payment stays in the ledger, marked as reversed.
+                      </Text>
+                      <TextInput mt="sm" label="Reason for reversal (required)"
+                        placeholder="e.g. Wrong student / wrong amount"
+                        value={reverseDraft.reason}
+                        onChange={ev => setReverseDraft({ ...reverseDraft, reason: ev.target.value })} />
+                      <Group mt="sm">
+                        <Button color="red" loading={reverse.isPending}
+                          disabled={reverseDraft.reason.trim().length < 2}
+                          onClick={() => reverse.mutateGuarded({ paymentId: p.id, reason: reverseDraft.reason })}>
+                          Confirm reversal
+                        </Button>
+                        <Button variant="subtle" onClick={() => setReverseDraft(null)}>Cancel</Button>
+                      </Group>
+                    </Paper>
+                  </Table.Td>
+                </Table.Tr>
+              )}
+            </Fragment>
+          ))}
+          </Table.Tbody>
           </ScrollTable>
           <Pager page={paymentsPage} pageCount={paymentsPageCount} total={paymentsTotal}
             from={paymentsTotal ? (paymentsPage - 1) * 10 + 1 : 0}

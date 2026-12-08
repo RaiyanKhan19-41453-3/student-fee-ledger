@@ -405,7 +405,7 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         Assert.NotNull(report);
         Assert.Equal(1600, report.TotalDue);         // (1000-400) + 1000
         var row = Assert.Single(report.ByProgram);
-        Assert.Equal(2, row.Students);
+        Assert.Equal(2, row.Enrollments);
         Assert.Equal(1600, row.Due);
     }
 
@@ -852,7 +852,7 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         long Net, List<CollectionPay> Payments, List<CollectionRev> Reversals, int PaymentTotal, int ReversalTotal);
     record CollectionPay(string ReceiptNo, string StudentName, long Amount, DateTime ReceivedAt);
     record CollectionRev(string ReceiptNo, string StudentName, long Amount, DateTime ReversedAt, string Reason);
-    record ProgramDueRow(string ProgramId, string ProgramName, long Due, int Students);
+    record ProgramDueRow(string ProgramId, string ProgramName, long Due, int Enrollments);
     record BranchDueResp(string BranchId, string BranchName, long TotalDue, List<ProgramDueRow> ByProgram);
     record ReceiptResp(string PaymentId, string EnrollmentId, string ReceiptNo, string StudentName,
         string Mobile, string ProgramName, string BranchName, string BranchCode, long Amount,

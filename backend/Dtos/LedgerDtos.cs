@@ -85,6 +85,6 @@ public record BranchDueResponse(
     string BranchId, string BranchName, long TotalDue,
     List<ProgramDueRow> ByProgram);
 
-public record ProgramDueRow(string ProgramId, string ProgramName, long Due, int Students);
+public record ProgramDueRow(string ProgramId, string ProgramName, long Due, int Enrollments);
 
 public record ErrorResponse(string Code, string Message);

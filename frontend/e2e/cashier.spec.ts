@@ -67,9 +67,9 @@ test('cashier flow: admission → payment → reversal → collection → receip
   await page.getByRole('button', { name: 'Take money' }).click()
   await expect(page.getByText('Payment recorded.')).toBeVisible()
 
-  await page.getByLabel('Reason for the next reversal (required)').fill('E2E mistake')
   await page.getByRole('button', { name: 'Reverse' }).click()
-  await page.getByRole('button', { name: 'Confirm' }).click()
+  await page.getByLabel('Reason for reversal (required)').fill('E2E mistake')
+  await page.getByRole('button', { name: 'Confirm reversal' }).click()
   await expect(page.getByText('Payment reversed.')).toBeVisible()
   await expect(page.getByText('REVERSED').first()).toBeVisible()
 

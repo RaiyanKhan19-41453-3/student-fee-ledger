@@ -6,10 +6,10 @@ namespace Ledger.Services;
 
 public interface ICacheService
 {
-    Task<List<BranchResponse>?> GetBranchesAsync();
-    Task SetBranchesAsync(List<BranchResponse> value);
-    Task<List<ProgramResponse>?> GetProgramsAsync();
-    Task SetProgramsAsync(List<ProgramResponse> value);
+    Task<(string Version, List<BranchResponse>? Value)> GetBranchesAsync();
+    Task SetBranchesAsync(string version, List<BranchResponse> value);
+    Task<(string Version, List<ProgramResponse>? Value)> GetProgramsAsync();
+    Task SetProgramsAsync(string version, List<ProgramResponse> value);
     Task InvalidateSetupAsync();
     Task InvalidateStudentAsync(string studentId);
     Task<bool> PingAsync();
@@ -102,10 +102,47 @@ public sealed class CacheService : ICacheService
         catch (Exception ex) { _logger.LogDebug(ex, "cache invalidation failed {Prefix}", prefix); }
     }
 
-    public Task<List<BranchResponse>?> GetBranchesAsync() => GetAsync<List<BranchResponse>>("branches:all");
-    public Task SetBranchesAsync(List<BranchResponse> v) => SetAsync("branches:all", v, TimeSpan.FromMinutes(30));
-    public Task<List<ProgramResponse>?> GetProgramsAsync() => GetAsync<List<ProgramResponse>>("programs:all");
-    public Task SetProgramsAsync(List<ProgramResponse> v) => SetAsync("programs:all", v, TimeSpan.FromMinutes(30));
+    // Versioned keys close the cache-aside race: a reader that started before an
+    // invalidation writes only to the old version, which is never read again.
+    static string VersionKey(string family) => family + ":ver";
+
+    async Task<string> VersionAsync(string family)
+    {
+        if (!Available) return "0";
+        try { var v = await Db!.StringGetAsync(VersionKey(family)); return v.IsNull ? "0" : v.ToString(); }
+        catch { return "0"; }
+    }
+
+    async Task BumpAsync(string family)
+    {
+        if (!Available) return;
+        try { await Db!.StringIncrementAsync(VersionKey(family)); }
+        catch (Exception ex) { _logger.LogDebug(ex, "cache version bump failed {Family}", family); }
+    }
+
+    public async Task<(string Version, List<BranchResponse>? Value)> GetBranchesAsync()
+    {
+        var version = await VersionAsync("branches");
+        return (version, await GetAsync<List<BranchResponse>>($"branches:all:{version}"));
+    }
+
+    public async Task SetBranchesAsync(string version, List<BranchResponse> value)
+    {
+        if (await VersionAsync("branches") != version) return;   // invalidated meanwhile
+        await SetAsync($"branches:all:{version}", value, TimeSpan.FromMinutes(30));
+    }
+
+    public async Task<(string Version, List<ProgramResponse>? Value)> GetProgramsAsync()
+    {
+        var version = await VersionAsync("programs");
+        return (version, await GetAsync<List<ProgramResponse>>($"programs:all:{version}"));
+    }
+
+    public async Task SetProgramsAsync(string version, List<ProgramResponse> value)
+    {
+        if (await VersionAsync("programs") != version) return;   // invalidated meanwhile
+        await SetAsync($"programs:all:{version}", value, TimeSpan.FromMinutes(30));
+    }
     public async Task<bool> PingAsync()
     {
         if (!Available) return false;
@@ -115,8 +152,8 @@ public sealed class CacheService : ICacheService
 
     public async Task InvalidateSetupAsync()
     {
-        await InvalidateAsync("branches:");
-        await InvalidateAsync("programs:");
+        await BumpAsync("branches");
+        await BumpAsync("programs");
     }
     public Task InvalidateStudentAsync(string id) => Task.CompletedTask; // student details are always read from DB
 }

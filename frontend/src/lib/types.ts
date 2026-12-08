@@ -108,7 +108,7 @@ export interface ProgramDue {
   programId: string
   programName: string
   due: number
-  students: number
+  enrollments: number
 }
 
 export interface BranchDueReport {
