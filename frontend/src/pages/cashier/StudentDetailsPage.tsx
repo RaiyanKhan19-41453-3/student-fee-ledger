@@ -12,7 +12,6 @@ import { useGuardedMutation } from '../../hooks/useGuardedMutation'
 import ScrollTable from '../../components/ScrollTable'
 import CourseBreakdown from '../../components/CourseBreakdown'
 import Pager from '../../components/Pager'
-import { usePaged } from '../../hooks/usePaged'
 import type { Payment, Reversal } from '../../lib/types'
 
 interface PaymentForm {
@@ -24,7 +23,8 @@ interface PaymentForm {
 export default function StudentDetailsPage() {
   const { studentId = '' } = useParams<{ studentId: string }>()
   const { branch, setErr, setNotice } = useLedger()
-  const studentQ = useStudent(studentId)
+  const [paymentsPage, setPaymentsPage] = useState(1)
+  const studentQ = useStudent(studentId, paymentsPage, 10)
   const branchesQ = useBranches()
   const qc = useQueryClient()
   const [form, setForm] = useState<PaymentForm>({})
@@ -34,7 +34,7 @@ export default function StudentDetailsPage() {
   const paymentKey = useRef<string | null>(null)
 
   const refresh = () => {
-    void qc.invalidateQueries({ queryKey: queryKeys.student(studentId) })
+    void qc.invalidateQueries({ queryKey: queryKeys.studentBase(studentId) })
     void qc.invalidateQueries({ queryKey: queryKeys.studentsAll })
   }
 
@@ -51,9 +51,6 @@ export default function StudentDetailsPage() {
     },
     onError: e => setErr(friendlyMessage(e)),
   })
-
-  // Hooks must run before the early returns below.
-  const paymentsPage = usePaged(studentQ.data?.payments ?? [], 10)
 
   const reverse = useGuardedMutation<Reversal, { paymentId: string; reason: string }>({
     mutationFn: ({ paymentId, reason }) => apiFetch<Reversal>(`/payments/${paymentId}/reversal`, {
@@ -74,6 +71,8 @@ export default function StudentDetailsPage() {
   const detail = studentQ.data
   const e = detail.enrollment
   // Show each reversal next to its payment, not just a REVERSED badge.
+  const paymentsTotal = detail.paymentsTotal
+  const paymentsPageCount = Math.max(1, Math.ceil(paymentsTotal / 10))
   const reversalOf: Record<string, Reversal> =
     Object.fromEntries(detail.reversals.map(r => [r.paymentId, r]))
   const branchLabel = (id: string): string => {
@@ -146,7 +145,7 @@ export default function StudentDetailsPage() {
           <Table.Th>Receipt</Table.Th><Table.Th>Branch</Table.Th><Table.Th>Amount</Table.Th>
           <Table.Th>Received (Dhaka)</Table.Th><Table.Th>Status</Table.Th><Table.Th />
         </Table.Tr></Table.Thead>
-        <Table.Tbody>{paymentsPage.items.map(p => (
+        <Table.Tbody>{detail.payments.map(p => (
           <Table.Tr key={p.id}>
             <Table.Td>{p.receiptNo}</Table.Td><Table.Td>{branchLabel(p.branchId)}</Table.Td><Table.Td>{money(p.amount)}</Table.Td>
             <Table.Td>{bdTime(p.receivedAt)}</Table.Td>
@@ -172,7 +171,9 @@ export default function StudentDetailsPage() {
           </Table.Tr>
         ))}</Table.Tbody>
       </ScrollTable>
-      <Pager {...paymentsPage} />
+      <Pager page={paymentsPage} pageCount={paymentsPageCount} total={paymentsTotal}
+        from={paymentsTotal ? (paymentsPage - 1) * 10 + 1 : 0}
+        to={Math.min(paymentsPage * 10, paymentsTotal)} setPage={setPaymentsPage} />
     </Paper>
   </>
 }

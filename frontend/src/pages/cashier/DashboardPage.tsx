@@ -10,11 +10,14 @@ export default function DashboardPage() {
   const branchesQ = useBranches()
   const branches = branchesQ.data ?? []
   const today = dhakaToday()
+  // Only totals are needed here, so ask for one row of each list.
+  const paging = { paymentsPage: 1, paymentsPageSize: 1, reversalsPage: 1, reversalsPageSize: 1 }
 
   const results = useQueries({
     queries: branches.map(b => ({
-      queryKey: queryKeys.collection(b.id, today),
-      queryFn: () => apiFetch<CollectionReport>(`/branches/${b.id}/collections?date=${today}`),
+      queryKey: queryKeys.collection(b.id, today, paging),
+      queryFn: () => apiFetch<CollectionReport>(
+        `/branches/${b.id}/collections?date=${today}&paymentsPage=1&paymentsPageSize=1&reversalsPage=1&reversalsPageSize=1`),
     })),
   })
 

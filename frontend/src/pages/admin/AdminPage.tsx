@@ -1,6 +1,6 @@
 import { Alert, SimpleGrid, Title } from '@mantine/core'
 import { friendlyMessage } from '../../lib/api'
-import { usePrograms } from '../../hooks/queries'
+import { useAllPrograms } from '../../hooks/queries'
 import BranchForm from './components/BranchForm'
 import ProgramForm from './components/ProgramForm'
 import CourseFeeForm from './components/CourseFeeForm'
@@ -8,7 +8,7 @@ import ProgramList from './components/ProgramList'
 
 /** Admin area. Everything admin-specific lives under pages/admin/. */
 export default function AdminPage() {
-  const programsQ = usePrograms()
+  const programsQ = useAllPrograms()
   const programs = programsQ.data ?? []
 
   return <>
@@ -19,6 +19,6 @@ export default function AdminPage() {
       <ProgramForm />
       <CourseFeeForm programs={programs} />
     </SimpleGrid>
-    <ProgramList programs={programs} />
+    <ProgramList />
   </>
 }

@@ -38,7 +38,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 17. **Transactional outbox:** `OutboxEvent` rows are written in the *same DB transaction* as enrollment/payment/reversal, so no event is lost if the process dies. A background `OutboxWorker` claims batches transactionally. In production the publish step would go to **RabbitMQ/Kafka** with retry/backoff and a dead-letter queue; the local worker only marks events dispatched.
 18. **Microservices/cloud-native:** the code is layered Controller → Service → EF Core DbContext with interfaces and DI (DbSets act as repositories and the DbContext as the unit of work), so each bounded context (branches, programs, students, payments, reports) can be extracted into a service. Env-var configuration, health check, Docker images and a CI workflow are in place.
 19. **Resilience patterns** (retry/circuit breaker for external payment/SMS providers) would live at the service boundary; there is no external provider in this assignment, so none is faked.
-20. **CI:** GitHub Actions runs backend build + 40 backend tests (29 real-Postgres integration + 11 unit cases) and 24 frontend unit tests (Dhaka time, discount allocation, program draft, branch reconciliation, pagination, shortcuts) + build on every push/PR.
+20. **CI:** GitHub Actions runs backend build + 43 backend tests (32 real-Postgres integration + 11 unit cases) and 24 frontend unit tests (Dhaka time, discount allocation, program draft, branch reconciliation, pagination, shortcuts) + build on every push/PR.
 
 ## Bonuses delivered
 
@@ -64,7 +64,7 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 34. **Redis connection is a singleton.** `ConnectionMultiplexer` is thread-safe; registering the cache service as scoped reconnected to Redis on every request.
 35. **UI fixes found by real browser testing:** the Setup branch form now posts the field names the API expects; the admission preview is actually rendered after Save; a reversal reason is required before the Reverse button enables; a stale localStorage branch is replaced by a real one after a DB reset.
 36. **Date parsing is culture-invariant** on both the controller and the service.
-37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 40 backend tests, 24 frontend unit tests, 2 Playwright browser tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
+37. **Verification method:** an edge-case probe against the running API plus a fresh `docker compose down -v && up --build`, the 43 backend tests, 24 frontend unit tests, 2 Playwright browser tests and the load test. Four initial probe failures were wrong probe assumptions (the backend was correct); one was a real 404 inconsistency, fixed.
 
 ## Fourth audit (another actual re-check)
 
@@ -198,6 +198,9 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 117. **Paid aggregates are scoped per request:** the student list and the branch due report aggregate payments only for the enrollment IDs they return, instead of every payment in the system.
 
 118. **Server-side pagination is the real one, not just UI slicing.** `GET /students` accepts optional `page` and `pageSize` (1..200), applies the search filter, count, order, `Skip`/`Take` in SQL, and returns the same array body with an `X-Total-Count` header (exposed through CORS). Without the parameters it returns everything, so the brief's contract is unchanged. The React list drives it page by page (verified: 306 students, 16 pages, Next requested `page=2&pageSize=20`).
+
+119. **Every list read is server-paged.** Programs, the student list, payment history and both collection row lists accept optional page/size parameters (all-or-nothing pairs, size 1..200) and keep whole-set totals: `X-Total-Count` for programs and students, `X-Payments-Total-Count` for a student's payments, and `paymentTotal`/`reversalTotal` plus unchanged money totals in the collection report. Without parameters each endpoint returns everything, so the brief's contract still holds.
+120. **Paged query keys must share a prefix for invalidation.** After a payment the details query was not refetched because the invalidation key `['student', id, null, null]` is not a prefix of `['student', id, 1, 10]`. It is now `['student', id]` plus page/size. The Playwright cashier flow caught it (payment alert shown while Collected stayed 0).
 
 ## What would change in production
 

@@ -6,7 +6,7 @@ import {
 import { apiFetch, friendlyMessage, money } from '../../lib/api'
 import { discountAmount } from '../../lib/money'
 import { useLedger } from '../../context/LedgerContext'
-import { queryKeys, usePrograms, useStudents } from '../../hooks/queries'
+import { queryKeys, useAllPrograms, useStudents } from '../../hooks/queries'
 import { useGuardedMutation } from '../../hooks/useGuardedMutation'
 import CourseBreakdown from '../../components/CourseBreakdown'
 import type { Enrollment } from '../../lib/types'
@@ -30,7 +30,7 @@ interface EnrollmentInput {
 
 export default function AdmissionPage() {
   const { branch, setErr, setNotice } = useLedger()
-  const programsQ = usePrograms()
+  const programsQ = useAllPrograms()
   const programs = programsQ.data ?? []
   const qc = useQueryClient()
   const [form, setForm] = useState<AdmissionForm>({ discount: 0, courseIds: [] })

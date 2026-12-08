@@ -27,7 +27,7 @@ export default function ProgramForm() {
     onSuccess: () => {
       setName(''); setDraft([])
       setNotice('Program created.')
-      void qc.invalidateQueries({ queryKey: queryKeys.programs })
+      void qc.invalidateQueries({ queryKey: queryKeys.programsAll })
     },
     onError: e => setErr(friendlyMessage(e)),
   })

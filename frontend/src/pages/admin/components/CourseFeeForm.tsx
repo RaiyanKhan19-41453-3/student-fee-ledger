@@ -19,7 +19,7 @@ export default function CourseFeeForm({ programs }: { programs: Program[] }) {
     onSuccess: () => {
       setCourseId(null); setAmount(0)
       setNotice('Fee updated - existing students unchanged.')
-      void qc.invalidateQueries({ queryKey: queryKeys.programs })
+      void qc.invalidateQueries({ queryKey: queryKeys.programsAll })
     },
     onError: e => setErr(friendlyMessage(e)),
   })

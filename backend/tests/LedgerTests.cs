@@ -470,6 +470,63 @@ public class LedgerTests : IClassFixture<LedgerFixture>
     }
 
     [Fact]
+    public async Task ProgramListPaging_SlicesAndReportsTotal()
+    {
+        using var c = Client();
+        for (var i = 0; i < 3; i++)
+        {
+            var r = await c.PostAsJsonAsync("/programs", new
+            {
+                name = $"Paged Program {Guid.NewGuid():N}",
+                courses = new[] { new { name = "Course", feeAmount = 100 } }
+            });
+            Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        }
+        var page2 = await c.GetAsync("/programs?page=2&pageSize=2");
+        Assert.Equal("3", page2.Headers.GetValues("X-Total-Count").Single());
+        Assert.Equal(1, (await page2.Content.ReadFromJsonAsync<List<ProgramResp>>())!.Count);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.GetAsync("/programs?page=1")).StatusCode);
+    }
+
+    [Fact]
+    public async Task StudentDetailPaymentsPaging_KeepsPaidTotal()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        for (var i = 0; i < 3; i++) await PayAsync(c, sid, b, 100);
+
+        var r = await c.GetAsync($"/students/{sid}?paymentsPage=2&paymentsPageSize=2");
+        Assert.Equal("3", r.Headers.GetValues("X-Payments-Total-Count").Single());
+        var d = (await r.Content.ReadFromJsonAsync<Envelope>())!;
+        Assert.Single(d.Payments);
+        // Paid is over ALL payments, not just the visible page.
+        Assert.Equal(300, d.Enrollment.TotalPaid);
+        Assert.Equal(700, d.Enrollment.Due);
+    }
+
+    [Fact]
+    public async Task CollectionPaging_KeepsDayTotals()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        for (var i = 0; i < 3; i++) await PayAsync(c, sid, b, 100);
+
+        var day = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6)).ToString("yyyy-MM-dd");
+        var r = await c.GetAsync($"/branches/{b}/collections?date={day}&paymentsPage=2&paymentsPageSize=2");
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var d = (await r.Content.ReadFromJsonAsync<CollectionResp>())!;
+        Assert.Single(d.Payments);
+        Assert.Equal(300, d.TotalCollected);   // whole day, not the page
+        Assert.Equal(3, d.PaymentTotal);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await c.GetAsync($"/branches/{b}/collections?date={day}&paymentsPage=1")).StatusCode);
+    }
+
+    [Fact]
     public async Task ConcurrentAdmissionsOfSameMobile_CreateOneStudentOnly()
     {
         using var c = Client();
@@ -751,7 +808,7 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         long TotalPayable, long TotalPaid, long Due, decimal DiscountPercent, List<EnrollmentCourseResp> Courses);
     record PaymentResp(string Id, string EnrollmentId, string BranchId, long Amount, DateTime ReceivedAt, string ReceiptNo, bool IsReversed);
     record CollectionResp(string BranchId, string Date, string TimeZone, long TotalCollected, long TotalReversed,
-        long Net, List<CollectionPay> Payments, List<CollectionRev> Reversals);
+        long Net, List<CollectionPay> Payments, List<CollectionRev> Reversals, int PaymentTotal, int ReversalTotal);
     record CollectionPay(string ReceiptNo, string StudentName, long Amount, DateTime ReceivedAt);
     record CollectionRev(string ReceiptNo, string StudentName, long Amount, DateTime ReversedAt, string Reason);
     record ProgramDueRow(string ProgramId, string ProgramName, long Due, int Students);

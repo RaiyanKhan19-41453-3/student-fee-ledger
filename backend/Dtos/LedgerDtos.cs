@@ -71,7 +71,8 @@ public record CollectionResponse(
     string BranchId, string Date, string TimeZone,
     long TotalCollected, long TotalReversed, long Net,
     List<CollectionPaymentRow> Payments,
-    List<CollectionReversalRow> Reversals);
+    List<CollectionReversalRow> Reversals,
+    int PaymentTotal = 0, int ReversalTotal = 0);
 
 public record CollectionPaymentRow(string ReceiptNo, string StudentName, long Amount, DateTime ReceivedAt);
 

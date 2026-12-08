@@ -46,7 +46,8 @@ Database and data:
 - The full migration chain was verified up, down to zero, and up again.
 - The outbox had a low-selectivity boolean index and grew forever: replaced with a partial index plus 7-day retention, verified live.
 - The student list and due report aggregated every payment in the system: now scoped to the returned enrollments, probe still 47/47.
-- The student list was only paginated in the browser: the API now supports `page`/`pageSize` with `X-Total-Count`, verified in the browser (306 students, 16 pages).
+- The student list was only paginated in the browser: the API now supports `page`/`pageSize` with `X-Total-Count`, and programs, payment history and collection rows are server-paged too; verified in the browser and by tests.
+- After the paging refactor, the student details query was not invalidated after a payment (the key was not a prefix): the Playwright cashier flow caught it, fixed with a shared base key.
 - Stored-data invariants all hold: payable math, discount rounding, branch counters,
   no overpayment, no orphan or double reversals, 10-digit unique receipts.
 
@@ -111,7 +112,7 @@ codes, XSS attempts, narrow viewports, print media, and the first-run empty-data
 
 ## Verification snapshot
 
-- 40 backend tests (29 real-PostgreSQL integration plus 11 unit), green under three server timezones.
+- 43 backend tests (32 real-PostgreSQL integration plus 11 unit), green under three server timezones.
 - 24 frontend unit tests and 2 Playwright browser tests.
 - 47 live edge-probe checks on a fresh database.
 - Load test: 100 created, 900 rejected with 422, 0 errors, 0 receipt gaps, 0 duplicates.

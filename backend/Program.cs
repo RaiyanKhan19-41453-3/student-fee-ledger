@@ -28,7 +28,7 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
             ? corsOrigins.Contains(origin, StringComparer.OrdinalIgnoreCase)
             : Uri.TryCreate(origin, UriKind.Absolute, out var u)
               && (u.Host is "localhost" or "127.0.0.1" or "::1"))
-     .AllowAnyMethod().AllowAnyHeader().WithExposedHeaders("X-Request-Id", "X-Total-Count")));
+     .AllowAnyMethod().AllowAnyHeader().WithExposedHeaders("X-Request-Id", "X-Total-Count", "X-Payments-Total-Count")));
 // Singleton: ConnectionMultiplexer is thread-safe and must NOT be reconnected
 // on every request scope.
 builder.Services.AddSingleton<ICacheService, CacheService>();

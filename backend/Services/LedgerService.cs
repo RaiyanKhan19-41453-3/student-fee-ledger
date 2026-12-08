@@ -10,14 +10,14 @@ public interface ILedgerService
     Task<BranchResponse> CreateBranchAsync(CreateBranchRequest req);
     Task<List<BranchResponse>> GetBranchesAsync();
     Task<ProgramResponse> CreateProgramAsync(CreateProgramRequest req);
-    Task<List<ProgramResponse>> GetProgramsAsync();
+    Task<(List<ProgramResponse> Items, int Total)> GetProgramsAsync(int? page = null, int? pageSize = null);
     Task<ProgramResponse?> UpdateCourseFeeAsync(string courseId, UpdateCourseFeeRequest req);
     Task<EnrollmentResponse> EnrollAsync(CreateEnrollmentRequest req);
     Task<(List<StudentSummaryResponse> Items, int Total)> GetStudentsAsync(string? search, int? page = null, int? pageSize = null);
-    Task<StudentDetailResponse> GetStudentAsync(string studentId);
+    Task<(StudentDetailResponse Detail, int PaymentsTotal)> GetStudentAsync(string studentId, int? paymentsPage = null, int? paymentsPageSize = null);
     Task<PaymentResult> PayAsync(string studentId, string branchId, CreatePaymentRequest req, string? idempotencyKey = null);
     Task<ReversalResponse> ReverseAsync(string paymentId, CreateReversalRequest req);
-    Task<CollectionResponse> GetCollectionAsync(string branchId, string date);
+    Task<CollectionResponse> GetCollectionAsync(string branchId, string date, int? paymentsPage = null, int? paymentsPageSize = null, int? reversalsPage = null, int? reversalsPageSize = null);
     Task<BranchDueResponse> GetBranchDueAsync(string branchId);
     Task<ReceiptResponse> GetReceiptAsync(string receiptNo);
 }
@@ -130,18 +130,27 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             p.Courses.Select(c => new CourseResponse(c.Id, c.Name, c.FeeAmount, c.UpdatedAt)).ToList());
     }
 
-    public async Task<List<ProgramResponse>> GetProgramsAsync()
+    public async Task<(List<ProgramResponse> Items, int Total)> GetProgramsAsync(int? page = null, int? pageSize = null)
     {
-        var cached = await cache.GetProgramsAsync();
-        if (cached is not null) return cached;
-        var list = await db.Programs.AsNoTracking().Include(p => p.Courses)
-            .OrderBy(p => p.Name)
-            .Select(p => new ProgramResponse(p.Id, p.Name, p.Courses
+        static IQueryable<ProgramResponse> Project(IQueryable<TrainingProgram> q) =>
+            q.Select(p => new ProgramResponse(p.Id, p.Name, p.Courses
                 .OrderBy(c => c.Name)
-                .Select(c => new CourseResponse(c.Id, c.Name, c.FeeAmount, c.UpdatedAt)).ToList()))
-            .ToListAsync();
-        await cache.SetProgramsAsync(list);
-        return list;
+                .Select(c => new CourseResponse(c.Id, c.Name, c.FeeAmount, c.UpdatedAt)).ToList()));
+
+        // The unpaged list is cached (dropdowns need it); paged reads hit the DB.
+        if (page is null || pageSize is null)
+        {
+            var cached = await cache.GetProgramsAsync();
+            if (cached is not null) return (cached, cached.Count);
+            var all = await Project(db.Programs.AsNoTracking().OrderBy(p => p.Name)).ToListAsync();
+            await cache.SetProgramsAsync(all);
+            return (all, all.Count);
+        }
+
+        var total = await db.Programs.CountAsync();
+        var items = await Project(db.Programs.AsNoTracking().OrderBy(p => p.Name)
+            .Skip((page.Value - 1) * pageSize.Value).Take(pageSize.Value)).ToListAsync();
+        return (items, total);
     }
 
     public async Task<ProgramResponse?> UpdateCourseFeeAsync(string courseId, UpdateCourseFeeRequest req)
@@ -261,23 +270,37 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         return (items, total);
     }
 
-    public async Task<StudentDetailResponse> GetStudentAsync(string studentId)
+    public async Task<(StudentDetailResponse Detail, int PaymentsTotal)> GetStudentAsync(
+        string studentId, int? paymentsPage = null, int? paymentsPageSize = null)
     {
         var e = await db.Enrollments.AsNoTracking().Include(x => x.Student).Include(x => x.Branch)
             .Include(x => x.TrainingProgram).Include(x => x.Courses)
             .FirstOrDefaultAsync(x => x.Id == studentId)
             ?? throw new NotFoundException("Student not found.");
-        var payments = await db.Payments.AsNoTracking().Where(p => p.EnrollmentId == studentId)
-            .OrderBy(p => p.ReceivedAt).ToListAsync();
+
+        var paymentsQ = db.Payments.AsNoTracking().Where(p => p.EnrollmentId == studentId);
+        var paymentsTotal = await paymentsQ.CountAsync();
+        // Paid is over ALL payments, never just the current page.
+        var paid = await paymentsQ
+            .Where(p => !db.Reversals.Any(r => r.PaymentId == p.Id))
+            .SumAsync(p => p.Amount);
+
+        IQueryable<Payment> pageQ = paymentsQ.OrderByDescending(p => p.ReceivedAt);   // newest first
+        if (paymentsPage is not null && paymentsPageSize is not null)
+            pageQ = pageQ.Skip((paymentsPage.Value - 1) * paymentsPageSize.Value).Take(paymentsPageSize.Value);
+        var payments = await pageQ.ToListAsync();
+
         var reversals = await db.Reversals.AsNoTracking()
-            .Where(r => payments.Select(p => p.Id).Contains(r.PaymentId))
-            .ToListAsync();
+            .Where(r => r.Payment.EnrollmentId == studentId)
+            .OrderBy(r => r.ReversedAt).ToListAsync();
         var reversedIds = reversals.Select(r => r.PaymentId).ToHashSet();
-        return new StudentDetailResponse(
-            ToResponse(e, payments.Where(p => !reversedIds.Contains(p.Id)).Sum(p => p.Amount)),
+
+        return (new StudentDetailResponse(
+            ToResponse(e, paid),
             payments.Select(p => new PaymentResponse(p.Id, p.EnrollmentId, p.BranchId, p.Amount,
                 p.ReceivedAt, p.ReceiptNo, reversedIds.Contains(p.Id))).ToList(),
-            reversals.Select(r => new ReversalResponse(r.Id, r.PaymentId, r.Reason, r.ReversedAt)).ToList());
+            reversals.Select(r => new ReversalResponse(r.Id, r.PaymentId, r.Reason, r.ReversedAt)).ToList()),
+            paymentsTotal);
     }
 
     // ── payment: the critical path ───────────────────────────────────────────
@@ -444,32 +467,47 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     }
 
     // ── daily collection (Asia/Dhaka day, reports never rewritten) ───────────
-    public async Task<CollectionResponse> GetCollectionAsync(string branchId, string date)
+    public async Task<CollectionResponse> GetCollectionAsync(string branchId, string date,
+        int? paymentsPage = null, int? paymentsPageSize = null,
+        int? reversalsPage = null, int? reversalsPageSize = null)
     {
         if (!await db.Branches.AnyAsync(b => b.Id == branchId))
             throw new NotFoundException("Branch not found.");
 
         var (start, end) = DhakaDayRangeUtc(date);
-        var payments = await db.Payments.AsNoTracking().Include(p => p.Enrollment).ThenInclude(x => x.Student)
-            .Where(p => p.BranchId == branchId && p.ReceivedAt >= start && p.ReceivedAt < end)
-            .OrderBy(p => p.ReceivedAt).ToListAsync();
-        // Reversals are counted on the REVERSAL day at the ORIGINAL payment's branch,
-        // even when the original payment was received on a different day.
-        // (Filtering by the payment's received day would lose cross-day reversals.)
-        var reversals = await db.Reversals.AsNoTracking()
-            .Include(r => r.Payment).ThenInclude(p => p.Enrollment).ThenInclude(x => x.Student)
-            .Where(r => r.ReversedAt >= start && r.ReversedAt < end && r.Payment.BranchId == branchId)
-            .ToListAsync();
 
-        var resp = new CollectionResponse(
+        var payFilter = db.Payments.AsNoTracking()
+            .Where(p => p.BranchId == branchId && p.ReceivedAt >= start && p.ReceivedAt < end);
+        // Money totals and counts are for the WHOLE day, independent of paging.
+        var collected = await payFilter.SumAsync(p => p.Amount);
+        var paymentTotal = await payFilter.CountAsync();
+        IQueryable<Payment> payPage = payFilter
+            .Include(p => p.Enrollment).ThenInclude(x => x.Student)
+            .OrderBy(p => p.ReceivedAt);
+        if (paymentsPage is not null && paymentsPageSize is not null)
+            payPage = payPage.Skip((paymentsPage.Value - 1) * paymentsPageSize.Value).Take(paymentsPageSize.Value);
+        var payments = await payPage.ToListAsync();
+
+        // Reversals are counted on the REVERSAL day at the ORIGINAL payment's branch.
+        var revFilter = db.Reversals.AsNoTracking()
+            .Where(r => r.ReversedAt >= start && r.ReversedAt < end && r.Payment.BranchId == branchId);
+        var reversed = await revFilter.SumAsync(r => r.Payment.Amount);
+        var reversalTotal = await revFilter.CountAsync();
+        IQueryable<Reversal> revPage = revFilter
+            .Include(r => r.Payment).ThenInclude(p => p.Enrollment).ThenInclude(x => x.Student)
+            .OrderBy(r => r.ReversedAt);
+        if (reversalsPage is not null && reversalsPageSize is not null)
+            revPage = revPage.Skip((reversalsPage.Value - 1) * reversalsPageSize.Value).Take(reversalsPageSize.Value);
+        var reversals = await revPage.ToListAsync();
+
+        return new CollectionResponse(
             branchId, date, "Asia/Dhaka (UTC+6)",
-            payments.Sum(p => p.Amount), reversals.Sum(r => r.Payment.Amount),
-            payments.Sum(p => p.Amount) - reversals.Sum(r => r.Payment.Amount),
+            collected, reversed, collected - reversed,
             payments.Select(p => new CollectionPaymentRow(p.ReceiptNo,
                 p.Enrollment?.Student?.Name ?? "", p.Amount, p.ReceivedAt)).ToList(),
             reversals.Select(r => new CollectionReversalRow(r.Payment.ReceiptNo,
-                r.Payment.Enrollment?.Student?.Name ?? "", r.Payment.Amount, r.ReversedAt, r.Reason)).ToList());
-        return resp;
+                r.Payment.Enrollment?.Student?.Name ?? "", r.Payment.Amount, r.ReversedAt, r.Reason)).ToList(),
+            paymentTotal, reversalTotal);
     }
 
     // ── bonus: branch due by program ─────────────────────────────────────────

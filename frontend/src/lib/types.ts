@@ -100,6 +100,8 @@ export interface CollectionReport {
   net: number
   payments: CollectionPayment[]
   reversals: CollectionReversal[]
+  paymentTotal: number
+  reversalTotal: number
 }
 
 export interface ProgramDue {
