@@ -10,7 +10,7 @@ using Ledger.Models;
 using Ledger.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
-using Npgsql;
+using Moq;
 using StackExchange.Redis;
 using Xunit;
 
@@ -504,7 +504,7 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         }
         var page2 = await c.GetAsync("/programs?page=2&pageSize=2");
         Assert.Equal("3", page2.Headers.GetValues("X-Total-Count").Single());
-        Assert.Equal(1, (await page2.Content.ReadFromJsonAsync<List<ProgramResp>>())!.Count);
+        Assert.Single((await page2.Content.ReadFromJsonAsync<List<ProgramResp>>())!);
         Assert.Equal(HttpStatusCode.BadRequest, (await c.GetAsync("/programs?page=1")).StatusCode);
     }
 
@@ -944,7 +944,7 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         var server = conn.GetServer(conn.GetEndPoints()[0]);
         var redisDb = conn.GetDatabase();
         // Delete only this app's cache keys, never FLUSHDB on a possibly shared server.
-        foreach (var pattern in new[] { "branches:*", "programs:*" })
+        foreach (var pattern in new[] { "ledger:branches:*", "ledger:programs:*" })
             await foreach (var key in server.KeysAsync(database: options.DefaultDatabase.Value, pattern: pattern))
                 await redisDb.KeyDeleteAsync(key);
 
@@ -981,8 +981,46 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         Assert.Null(value);
     }
 
+    /// <summary>A LedgerService whose DbContext pauses on one chosen SQL command.</summary>
+    (LedgerService Service, LedgerDbContext Db, PauseOnCommand Pause) ControlledService()
+    {
+        var pause = new PauseOnCommand();
+        var options = new DbContextOptionsBuilder<LedgerDbContext>()
+            .UseNpgsql(_connectionString).AddInterceptors(pause).Options;
+        var db = new LedgerDbContext(options);
+        return (new LedgerService(db, new Mock<ICacheService>().Object, NullLogger<LedgerService>.Instance), db, pause);
+    }
+
     [Fact]
-    public async Task RepeatableReadSnapshot_IsStableAgainstAConcurrentReversal()
+    public async Task CollectionReport_IsSnapshotConsistent_AtAControlledInterleaving()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        for (var i = 0; i < 5; i++) await PayAsync(c, sid, b, 100);
+        var day = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6)).ToString("yyyy-MM-dd");
+
+        var (service, db, pause) = ControlledService();
+        await using var _ = db;
+        // Pause just before the payment rows, after the totals and count ran.
+        pause.Match = "ORDER BY p.\"ReceivedAt\"";
+        var reportTask = service.GetCollectionAsync(b, day, 1, 200, 1, 200);
+        await pause.Hit.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+        var pay = await PayAsync(c, sid, b, 100);   // commits while the report is paused
+
+        pause.Release.TrySetResult();
+        var report = await reportTask;
+
+        // Rows, counts and totals must all be from the pre-payment snapshot.
+        Assert.Equal(report.TotalCollected, report.Payments.Sum(x => x.Amount));
+        Assert.Equal(report.PaymentTotal, report.Payments.Count);
+        Assert.DoesNotContain(report.Payments, x => x.ReceiptNo == pay.ReceiptNo);
+    }
+
+    [Fact]
+    public async Task StudentDetail_IsSnapshotConsistent_AtAControlledInterleaving()
     {
         using var c = Client();
         var b = await NewBranchAsync(c);
@@ -990,57 +1028,22 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         var sid = await NewStudentAsync(c, b, p, [c1]);
         var pay = await PayAsync(c, sid, b, 100);
 
-        await using var conn = new NpgsqlConnection(_connectionString);
-        await conn.OpenAsync();
-        await using (var begin = new NpgsqlCommand("BEGIN ISOLATION LEVEL REPEATABLE READ", conn))
-            await begin.ExecuteNonQueryAsync();
+        var (service, db, pause) = ControlledService();
+        await using var _ = db;
+        // Pause just before the payment page, after the paid total ran.
+        pause.Match = "ORDER BY p.\"ReceivedAt\" DESC";
+        var detailTask = service.GetStudentAsync(sid, 1, 10);
+        await pause.Hit.Task.WaitAsync(TimeSpan.FromSeconds(20));
 
-        async Task<long> ReversalCount()
-        {
-            await using var cmd = new NpgsqlCommand("SELECT count(*) FROM \"Reversals\"", conn);
-            return (long)(await cmd.ExecuteScalarAsync())!;
-        }
-
-        var before = await ReversalCount();
-        // The writer commits while the reader's snapshot is open.
-        var rev = await c.PostAsJsonAsync($"/payments/{pay.Id}/reversal", new { reason = "Snapshot test" });
+        var rev = await c.PostAsJsonAsync($"/payments/{pay.Id}/reversal", new { reason = "Controlled interleaving" });
         Assert.Equal(HttpStatusCode.Created, rev.StatusCode);
-        Assert.Equal(before, await ReversalCount());          // same snapshot
 
-        await using (var commit = new NpgsqlCommand("COMMIT", conn))
-            await commit.ExecuteNonQueryAsync();
-        Assert.Equal(before + 1, await ReversalCount());      // new snapshot
-    }
+        pause.Release.TrySetResult();
+        var (detail, _) = await detailTask;
 
-    [Fact]
-    public async Task CollectionReport_StaysConsistentDuringConcurrentPayments()
-    {
-        using var c = Client();
-        var b = await NewBranchAsync(c);
-        var (p, c1, _) = await NewProgramAsync(c);
-        var sid = await NewStudentAsync(c, b, p, [c1]);   // payable 1000
-        for (var i = 0; i < 5; i++) await PayAsync(c, sid, b, 100);
-        var day = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6)).ToString("yyyy-MM-dd");
-
-        var writes = Enumerable.Range(0, 5).Select(_ =>
-        {
-            var req = new HttpRequestMessage(HttpMethod.Post, $"/students/{sid}/payments")
-            { Content = JsonContent.Create(new { amount = 100 }) };
-            req.Headers.Add("X-Branch-Id", b);
-            return c.SendAsync(req);
-        }).ToArray();
-        var reads = Enumerable.Range(0, 20).Select(async _ =>
-        {
-            var r = await c.GetFromJsonAsync<CollectionResp>(
-                $"/branches/{b}/collections?date={day}&paymentsPage=1&paymentsPageSize=200&reversalsPage=1&reversalsPageSize=200");
-            Assert.NotNull(r);
-            // Totals, counts and rows must describe one database state.
-            Assert.Equal(r!.TotalCollected, r.Payments.Sum(x => x.Amount));
-            Assert.Equal(r.PaymentTotal, r.Payments.Count);
-        }).ToArray();
-
-        await Task.WhenAll(reads);
-        Assert.All(await Task.WhenAll(writes), w => Assert.Equal(HttpStatusCode.Created, w.StatusCode));
+        // The page and its reversal flags must match the paid total's snapshot.
+        Assert.Equal(detail.Enrollment.TotalPaid, detail.Payments.Where(x => !x.IsReversed).Sum(x => x.Amount));
+        Assert.All(detail.Payments, x => Assert.False(x.IsReversed));
     }
 
     // DTOs

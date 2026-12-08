@@ -49,8 +49,8 @@ public sealed class CacheService : ICacheService
             {
                 try
                 {
-                    await InvalidateAsync("branches:");
-                    await InvalidateAsync("programs:");
+                    await InvalidateAsync(KeyPrefix + "branches:");
+                    await InvalidateAsync(KeyPrefix + "programs:");
                 }
                 catch (Exception ex) { _logger.LogDebug(ex, "post-reconnect cache flush failed"); }
             });
@@ -104,7 +104,9 @@ public sealed class CacheService : ICacheService
 
     // Versioned keys close the cache-aside race: a reader that started before an
     // invalidation writes only to the old version, which is never read again.
-    static string VersionKey(string family) => family + ":ver";
+    // One namespace for everything this app caches, so nothing else is touched.
+    const string KeyPrefix = "ledger:";
+    static string VersionKey(string family) => $"{KeyPrefix}{family}:ver";
 
     async Task<string> VersionAsync(string family)
     {
@@ -123,25 +125,25 @@ public sealed class CacheService : ICacheService
     public async Task<(string Version, List<BranchResponse>? Value)> GetBranchesAsync()
     {
         var version = await VersionAsync("branches");
-        return (version, await GetAsync<List<BranchResponse>>($"branches:all:{version}"));
+        return (version, await GetAsync<List<BranchResponse>>($"{KeyPrefix}branches:all:{version}"));
     }
 
     public async Task SetBranchesAsync(string version, List<BranchResponse> value)
     {
         if (await VersionAsync("branches") != version) return;   // invalidated meanwhile
-        await SetAsync($"branches:all:{version}", value, TimeSpan.FromMinutes(30));
+        await SetAsync($"{KeyPrefix}branches:all:{version}", value, TimeSpan.FromMinutes(30));
     }
 
     public async Task<(string Version, List<ProgramResponse>? Value)> GetProgramsAsync()
     {
         var version = await VersionAsync("programs");
-        return (version, await GetAsync<List<ProgramResponse>>($"programs:all:{version}"));
+        return (version, await GetAsync<List<ProgramResponse>>($"{KeyPrefix}programs:all:{version}"));
     }
 
     public async Task SetProgramsAsync(string version, List<ProgramResponse> value)
     {
         if (await VersionAsync("programs") != version) return;   // invalidated meanwhile
-        await SetAsync($"programs:all:{version}", value, TimeSpan.FromMinutes(30));
+        await SetAsync($"{KeyPrefix}programs:all:{version}", value, TimeSpan.FromMinutes(30));
     }
     public async Task<bool> PingAsync()
     {
