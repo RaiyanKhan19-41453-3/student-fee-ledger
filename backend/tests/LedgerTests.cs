@@ -1006,17 +1006,29 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         // Pause just before the payment rows, after the totals and count ran.
         pause.Match = "ORDER BY p.\"ReceivedAt\"";
         var reportTask = service.GetCollectionAsync(b, day, 1, 200, 1, 200);
-        await pause.Hit.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        CollectionResponse report;
+        try
+        {
+            await pause.Hit.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            var pay = await PayAsync(c, sid, b, 100);   // commits while the report is paused
+            pause.Release.TrySetResult();
+            report = await reportTask;
 
-        var pay = await PayAsync(c, sid, b, 100);   // commits while the report is paused
+            // Rows, counts and totals must all be from the pre-payment snapshot.
+            Assert.Equal(report.TotalCollected, report.Payments.Sum(x => x.Amount));
+            Assert.Equal(report.PaymentTotal, report.Payments.Count);
+            Assert.DoesNotContain(report.Payments, x => x.ReceiptNo == pay.ReceiptNo);
 
-        pause.Release.TrySetResult();
-        var report = await reportTask;
-
-        // Rows, counts and totals must all be from the pre-payment snapshot.
-        Assert.Equal(report.TotalCollected, report.Payments.Sum(x => x.Amount));
-        Assert.Equal(report.PaymentTotal, report.Payments.Count);
-        Assert.DoesNotContain(report.Payments, x => x.ReceiptNo == pay.ReceiptNo);
+            // And a fresh read must now see the payment.
+            var fresh = await service.GetCollectionAsync(b, day, 1, 200, 1, 200);
+            Assert.Contains(fresh.Payments, x => x.ReceiptNo == pay.ReceiptNo);
+            Assert.Equal(report.TotalCollected + 100, fresh.TotalCollected);
+            Assert.Equal(report.PaymentTotal + 1, fresh.PaymentTotal);
+        }
+        finally
+        {
+            pause.Release.TrySetResult();
+        }
     }
 
     [Fact]
@@ -1033,17 +1045,29 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         // Pause just before the payment page, after the paid total ran.
         pause.Match = "ORDER BY p.\"ReceivedAt\" DESC";
         var detailTask = service.GetStudentAsync(sid, 1, 10);
-        await pause.Hit.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        try
+        {
+            await pause.Hit.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            var rev = await c.PostAsJsonAsync($"/payments/{pay.Id}/reversal", new { reason = "Controlled interleaving" });
+            Assert.Equal(HttpStatusCode.Created, rev.StatusCode);
 
-        var rev = await c.PostAsJsonAsync($"/payments/{pay.Id}/reversal", new { reason = "Controlled interleaving" });
-        Assert.Equal(HttpStatusCode.Created, rev.StatusCode);
+            pause.Release.TrySetResult();
+            var (detail, _) = await detailTask;
 
-        pause.Release.TrySetResult();
-        var (detail, _) = await detailTask;
+            // The page and its reversal flags must match the paid total's snapshot.
+            Assert.Equal(detail.Enrollment.TotalPaid, detail.Payments.Where(x => !x.IsReversed).Sum(x => x.Amount));
+            Assert.All(detail.Payments, x => Assert.False(x.IsReversed));
 
-        // The page and its reversal flags must match the paid total's snapshot.
-        Assert.Equal(detail.Enrollment.TotalPaid, detail.Payments.Where(x => !x.IsReversed).Sum(x => x.Amount));
-        Assert.All(detail.Payments, x => Assert.False(x.IsReversed));
+            // A fresh read now sees the reversal and the reduced paid total.
+            var (fresh, _) = await service.GetStudentAsync(sid, 1, 10);
+            Assert.All(fresh.Payments, x => Assert.True(x.IsReversed));
+            Assert.Equal(0, fresh.Enrollment.TotalPaid);
+            Assert.Equal(1000, fresh.Enrollment.Due);
+        }
+        finally
+        {
+            pause.Release.TrySetResult();
+        }
     }
 
     // DTOs
