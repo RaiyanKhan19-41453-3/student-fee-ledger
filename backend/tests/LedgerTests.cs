@@ -10,6 +10,7 @@ using Ledger.Models;
 using Ledger.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using StackExchange.Redis;
 using Xunit;
 
@@ -22,9 +23,11 @@ public class LedgerCollection;
 public class LedgerTests : IClassFixture<LedgerFixture>
 {
     readonly WebApplicationFactory<Program> _factory;
+    readonly string _connectionString;
 
     public LedgerTests(LedgerFixture fixture)
     {
+        _connectionString = fixture.ConnectionString;
         Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", fixture.ConnectionString);
         _factory = new WebApplicationFactory<Program>();
         using var scope = _factory.Services.CreateScope();
@@ -933,9 +936,17 @@ public class LedgerTests : IClassFixture<LedgerFixture>
     {
         var redis = Environment.GetEnvironmentVariable("REDIS_URL");
         if (string.IsNullOrWhiteSpace(redis)) return;   // only runs where Redis is provided
+        var options = ConfigurationOptions.Parse(redis);
+        // Refuse to touch the default database: require an explicitly isolated one.
+        if (options.DefaultDatabase is null or 0) return;
 
-        using var conn = await ConnectionMultiplexer.ConnectAsync(redis);
-        await conn.GetDatabase().ExecuteAsync("FLUSHDB");
+        using var conn = await ConnectionMultiplexer.ConnectAsync(options);
+        var server = conn.GetServer(conn.GetEndPoints()[0]);
+        var redisDb = conn.GetDatabase();
+        // Delete only this app's cache keys, never FLUSHDB on a possibly shared server.
+        foreach (var pattern in new[] { "branches:*", "programs:*" })
+            await foreach (var key in server.KeysAsync(database: options.DefaultDatabase.Value, pattern: pattern))
+                await redisDb.KeyDeleteAsync(key);
 
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["Redis:ConnectionString"] = redis }).Build();
@@ -968,6 +979,68 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         await cache.SetBranchesAsync("0", []);           // must not throw
         var (_, value) = await cache.GetBranchesAsync();
         Assert.Null(value);
+    }
+
+    [Fact]
+    public async Task RepeatableReadSnapshot_IsStableAgainstAConcurrentReversal()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        var pay = await PayAsync(c, sid, b, 100);
+
+        await using var conn = new NpgsqlConnection(_connectionString);
+        await conn.OpenAsync();
+        await using (var begin = new NpgsqlCommand("BEGIN ISOLATION LEVEL REPEATABLE READ", conn))
+            await begin.ExecuteNonQueryAsync();
+
+        async Task<long> ReversalCount()
+        {
+            await using var cmd = new NpgsqlCommand("SELECT count(*) FROM \"Reversals\"", conn);
+            return (long)(await cmd.ExecuteScalarAsync())!;
+        }
+
+        var before = await ReversalCount();
+        // The writer commits while the reader's snapshot is open.
+        var rev = await c.PostAsJsonAsync($"/payments/{pay.Id}/reversal", new { reason = "Snapshot test" });
+        Assert.Equal(HttpStatusCode.Created, rev.StatusCode);
+        Assert.Equal(before, await ReversalCount());          // same snapshot
+
+        await using (var commit = new NpgsqlCommand("COMMIT", conn))
+            await commit.ExecuteNonQueryAsync();
+        Assert.Equal(before + 1, await ReversalCount());      // new snapshot
+    }
+
+    [Fact]
+    public async Task CollectionReport_StaysConsistentDuringConcurrentPayments()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);   // payable 1000
+        for (var i = 0; i < 5; i++) await PayAsync(c, sid, b, 100);
+        var day = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6)).ToString("yyyy-MM-dd");
+
+        var writes = Enumerable.Range(0, 5).Select(_ =>
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, $"/students/{sid}/payments")
+            { Content = JsonContent.Create(new { amount = 100 }) };
+            req.Headers.Add("X-Branch-Id", b);
+            return c.SendAsync(req);
+        }).ToArray();
+        var reads = Enumerable.Range(0, 20).Select(async _ =>
+        {
+            var r = await c.GetFromJsonAsync<CollectionResp>(
+                $"/branches/{b}/collections?date={day}&paymentsPage=1&paymentsPageSize=200&reversalsPage=1&reversalsPageSize=200");
+            Assert.NotNull(r);
+            // Totals, counts and rows must describe one database state.
+            Assert.Equal(r!.TotalCollected, r.Payments.Sum(x => x.Amount));
+            Assert.Equal(r.PaymentTotal, r.Payments.Count);
+        }).ToArray();
+
+        await Task.WhenAll(reads);
+        Assert.All(await Task.WhenAll(writes), w => Assert.Equal(HttpStatusCode.Created, w.StatusCode));
     }
 
     // DTOs
