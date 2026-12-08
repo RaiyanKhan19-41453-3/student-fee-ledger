@@ -17,6 +17,14 @@ services:
       timeout: 3s
       retries: 30
 
+  test-redis:
+    image: redis:7.4.12-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
   backend-tests:
     image: mcr.microsoft.com/dotnet/sdk:10.0.403
     working_dir: /work
@@ -24,8 +32,12 @@ services:
       - ./backend:/src:ro
     environment:
       DATABASE_URL: postgres://postgres:postgres@test-db:5432/ledger
+      # Dedicated DB index so the cache test cannot disturb anything else.
+      REDIS_URL: test-redis:6379,defaultDatabase=15
     depends_on:
       test-db:
+        condition: service_healthy
+      test-redis:
         condition: service_healthy
     # Copy to a writable layer so build output never lands in the host checkout.
     command: ["bash", "-lc", "cp -r /src/. /work/ && dotnet test tests/Ledger.Tests.csproj"]

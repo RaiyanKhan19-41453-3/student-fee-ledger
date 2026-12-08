@@ -272,6 +272,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     public async Task<(StudentDetailResponse Detail, int PaymentsTotal)> GetStudentAsync(
         string studentId, int? paymentsPage = null, int? paymentsPageSize = null)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
         var e = await db.Enrollments.AsNoTracking().Include(x => x.Branch)
             .Include(x => x.TrainingProgram).Include(x => x.Courses)
             .FirstOrDefaultAsync(x => x.Id == studentId)
@@ -297,6 +298,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             .OrderBy(r => r.ReversedAt).ToListAsync();
         var reversedIds = reversals.Select(r => r.PaymentId).ToHashSet();
 
+        await tx.CommitAsync();
         return (new StudentDetailResponse(
             ToResponse(e, paid),
             payments.Select(p => new PaymentResponse(p.Id, p.EnrollmentId, p.BranchId, p.Amount,

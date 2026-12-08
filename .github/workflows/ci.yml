@@ -18,6 +18,12 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres -d ledger"
           --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7.4.12-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
     defaults:
       run:
         working-directory: backend
@@ -30,6 +36,7 @@ jobs:
       - name: Test
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/ledger
+          REDIS_URL: localhost:6379,defaultDatabase=15
         run: dotnet test tests/Ledger.Tests.csproj
 
   frontend:

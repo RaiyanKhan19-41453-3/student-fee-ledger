@@ -5,7 +5,12 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Ledger.Data;
+using Ledger.Dtos;
 using Ledger.Models;
+using Ledger.Services;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using StackExchange.Redis;
 using Xunit;
 
 namespace Ledger.Tests;
@@ -836,6 +841,135 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         Assert.Equal("up", ready.Database);
     }
 
+    [Fact]
+    public async Task ConcurrentPaymentsAndReversals_StudentDetailStaysConsistent()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);   // payable 1000
+        var pays = new List<PaymentResp>();
+        for (var i = 0; i < 5; i++) pays.Add(await PayAsync(c, sid, b, 100));
+
+        var writerTasks = pays.Select(x =>
+            c.PostAsJsonAsync($"/payments/{x.Id}/reversal", new { reason = "Consistency test" })).ToArray();
+        var readTasks = Enumerable.Range(0, 20).Select(async _ =>
+        {
+            var d = await c.GetFromJsonAsync<Envelope>($"/students/{sid}?paymentsPage=1&paymentsPageSize=10");
+            Assert.NotNull(d);
+            // All payments fit one page: within one snapshot the non-reversed sum
+            // must equal the reported paid total.
+            Assert.Equal(d!.Enrollment.TotalPaid, d.Payments.Where(x => !x.IsReversed).Sum(x => x.Amount));
+        }).ToArray();
+
+        await Task.WhenAll(readTasks);
+        var writes = await Task.WhenAll(writerTasks);
+        Assert.All(writes, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
+
+        var final = await c.GetFromJsonAsync<Envelope>($"/students/{sid}");
+        Assert.Equal(0, final!.Enrollment.TotalPaid);
+        Assert.Equal(1000, final.Enrollment.Due);
+    }
+
+    [Fact]
+    public async Task BranchDueReport_CountsSiblingsSharingAMobileAsTwoAdmissions()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var mobile = "019" + Random.Shared.Next(10000000, 99999999);
+
+        foreach (var name in new[] { "Sibling One", "Sibling Two" })
+        {
+            var r = await c.PostAsJsonAsync("/students", new
+            {
+                studentName = name, mobile, branchId = b, programId = p,
+                courseIds = new[] { c1 }, discountPercent = 0
+            });
+            Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        }
+
+        var report = await c.GetFromJsonAsync<BranchDueResp>($"/branches/{b}/dues");
+        var row = Assert.Single(report!.ByProgram);
+        Assert.Equal(2, row.Enrollments);   // two admissions, even though the mobile is shared
+        Assert.Equal(2000, row.Due);
+    }
+
+    [Fact]
+    public async Task ReversalListIsPagedWithThePayments()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);   // payable 1000
+        var pays = new List<PaymentResp>();
+        for (var i = 0; i < 14; i++) pays.Add(await PayAsync(c, sid, b, 50));
+        foreach (var pay in pays)
+            Assert.Equal(HttpStatusCode.Created,
+                (await c.PostAsJsonAsync($"/payments/{pay.Id}/reversal", new { reason = "Paging test" })).StatusCode);
+
+        async Task<(int Rows, List<string> PaymentIds, List<string> ReversalIds, long Paid)> Page(int page)
+        {
+            var r = await c.GetAsync($"/students/{sid}?paymentsPage={page}&paymentsPageSize=10");
+            Assert.Equal("14", r.Headers.GetValues("X-Payments-Total-Count").Single());
+            var d = (await r.Content.ReadFromJsonAsync<Envelope>())!;
+            Assert.All(d.Payments, x => Assert.True(x.IsReversed));
+            return (d.Payments.Count, d.Payments.Select(x => x.Id).OrderBy(x => x).ToList(),
+                d.Reversals.Select(x => x.PaymentId).OrderBy(x => x).ToList(), d.Enrollment.TotalPaid);
+        }
+
+        var first = await Page(1);
+        var second = await Page(2);
+        Assert.Equal(10, first.Rows);
+        Assert.Equal(4, second.Rows);
+        Assert.Equal(first.PaymentIds, first.ReversalIds);   // reversals only for this page
+        Assert.Equal(second.PaymentIds, second.ReversalIds);
+        Assert.Equal(0, first.Paid);
+        Assert.Equal(0, second.Paid);
+    }
+
+    [Fact]
+    public async Task VersionedCache_RaceCannotRepopulateStaleValue()
+    {
+        var redis = Environment.GetEnvironmentVariable("REDIS_URL");
+        if (string.IsNullOrWhiteSpace(redis)) return;   // only runs where Redis is provided
+
+        using var conn = await ConnectionMultiplexer.ConnectAsync(redis);
+        await conn.GetDatabase().ExecuteAsync("FLUSHDB");
+
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        { ["Redis:ConnectionString"] = redis }).Build();
+        var reader = new CacheService(config, NullLogger<CacheService>.Instance);
+        var writer = new CacheService(config, NullLogger<CacheService>.Instance);
+
+        var (v1, miss) = await reader.GetBranchesAsync();   // reader misses and goes to the DB
+        Assert.Null(miss);
+
+        await writer.InvalidateSetupAsync();                // an update bumps the version meanwhile
+        await reader.SetBranchesAsync(v1, [new BranchResponse("b1", "01", "Old")]);
+
+        var (v2, stale) = await writer.GetBranchesAsync();
+        Assert.NotEqual(v1, v2);
+        Assert.Null(stale);                                // the old value is never published
+
+        await writer.SetBranchesAsync(v2, [new BranchResponse("b2", "02", "New")]);
+        var (_, fresh) = await reader.GetBranchesAsync();
+        Assert.Equal("New", fresh!.Single().Name);
+    }
+
+    [Fact]
+    public async Task CacheDegradesWhenRedisIsUnavailable()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        { ["Redis:ConnectionString"] = "localhost:1" }).Build();
+        var cache = new CacheService(config, NullLogger<CacheService>.Instance);
+
+        await cache.InvalidateSetupAsync();              // must not throw
+        await cache.SetBranchesAsync("0", []);           // must not throw
+        var (_, value) = await cache.GetBranchesAsync();
+        Assert.Null(value);
+    }
+
     // DTOs
     record BranchResp(string Id, string Code, string Name);
     record CourseResp(string Id, string Name, long FeeAmount);
@@ -844,7 +978,8 @@ public class LedgerTests : IClassFixture<LedgerFixture>
     record EnrollResp(string Id, string StudentName, long TotalPayable);
     record StudentSummary(string Id, string StudentName, string Mobile, string ProgramName,
         long TotalPayable, long TotalPaid, long Due);
-    record Envelope(EnrollmentFull Enrollment, List<PaymentResp> Payments);
+    record Envelope(EnrollmentFull Enrollment, List<PaymentResp> Payments, List<ReversalResp> Reversals);
+    record ReversalResp(string Id, string PaymentId, string Reason, DateTime ReversedAt);
     record EnrollmentFull(string Id, string StudentName, string Mobile, long TotalFee, long DiscountAmount,
         long TotalPayable, long TotalPaid, long Due, decimal DiscountPercent, List<EnrollmentCourseResp> Courses);
     record PaymentResp(string Id, string EnrollmentId, string BranchId, long Amount, DateTime ReceivedAt, string ReceiptNo, bool IsReversed);
