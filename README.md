@@ -52,13 +52,14 @@ URI) or `ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__Conne
 - `/` - Admission: enter name/mobile, program, courses, discount %, then see course-wise fee, discount and payable.
 - `/students` - Student list: search by name or mobile; see payable, collected and due.
 - `/students/:studentId` - Student details: course-wise fee/discount/payable breakdown, payment history with receipts, "Take money" form (amount plus optional time, Enter submits, full-due shortcut), immediate receipt panel after payment, and a two-step reversal with a required reason.
+- `/dashboard` - Dashboard: today's collected, reversed and net for the cashier's selected branch, with the latest payments.
 - `/collection` - Daily collection: pick a Dhaka day to see collected, reversed and net with rows, reversal rows, receipt reprint, and the branch due report by program.
 - `/receipts/:receiptNo` - Receipt: printable receipt for a payment (also reached from student details and collection rows).
 - `/admin` - Admin setup: create branches, create programs with a draft course list, change course fees.
 
-Keyboard shortcuts: `Alt+1` admission, `Alt+2` students, `Alt+3` collection, `Alt+4` admin dashboard, `Alt+5` admin setup. Long lists are paginated.
+Keyboard shortcuts: `Alt+1` admission, `Alt+2` students, `Alt+3` collection, `Alt+4` branch dashboard, `Alt+5` admin setup, `Alt+6` admin dashboard. Long lists are paginated.
 
-The admin area is a separate route (`/admin`), not a tab in the cashier dashboard. Its dashboard (`/admin/dashboard`) shows today's collected, reversed and net for every branch, which is management information rather than something a cashier needs. There is **no login** (per the brief), so it is unprotected here; a real deployment would put auth in front of it.
+The admin area is a separate route (`/admin`), not a tab in the cashier dashboard. Its dashboard (`/admin/dashboard`) shows today's collected, reversed and net for every branch, which is management information rather than something a cashier needs; the cashier's own dashboard is branch-scoped. There is **no login** (per the brief), so it is unprotected here; a real deployment would put auth in front of it.
 
 ## API (the brief's exact contract, plus bonuses)
 

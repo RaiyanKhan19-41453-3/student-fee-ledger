@@ -9,6 +9,7 @@ import StudentsPage from './pages/cashier/StudentsPage'
 import StudentDetailsPage from './pages/cashier/StudentDetailsPage'
 import CollectionPage from './pages/cashier/CollectionPage'
 import DashboardPage from './pages/cashier/DashboardPage'
+import AdminDashboardPage from './pages/admin/AdminDashboardPage'
 import ReceiptPage from './pages/cashier/ReceiptPage'
 import AdminPage from './pages/admin/AdminPage'
 import { pathForShortcut } from './lib/shortcuts'
@@ -38,7 +39,8 @@ export default function App() {
           <Route path="/students" element={<StudentsPage />} />
           <Route path="/students/:studentId" element={<StudentDetailsPage />} />
           <Route path="/collection" element={<CollectionPage />} />
-          <Route path="/admin/dashboard" element={<DashboardPage />} />
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
           <Route path="/receipts/:receiptNo" element={<ReceiptPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="*" element={<Text c="dimmed">Page not found. <Link to="/">Go to the cashier dashboard</Link>.</Text>} />
