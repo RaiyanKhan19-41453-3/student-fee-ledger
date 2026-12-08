@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import {
   ActionIcon, Button, Group, NumberInput, Paper, Text, TextInput, Title,
 } from '@mantine/core'
-import { IconPlus, IconTrash } from '@tabler/icons-react'
+import { IconPlus, IconSchool, IconTrash } from '@tabler/icons-react'
 import { apiFetch, friendlyMessage } from '../../../lib/api'
 import { draftToCourses, type CourseDraft, type CourseInput } from '../../../lib/program'
 import { useLedger } from '../../../context/LedgerContext'
@@ -39,7 +39,7 @@ export default function ProgramForm() {
 
   return (
     <Paper p="md" withBorder radius="md">
-      <Title order={5} mb="sm">New program</Title>
+      <Group gap="xs" mb="sm"><IconSchool size={17} /><Title order={5}>New program</Title></Group>
       <TextInput label="Program name" placeholder="Web Development - Spring 2027" value={name}
         onChange={e => setName(e.target.value)} />
 

@@ -1,14 +1,17 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  Alert, Button, Divider, Group, NumberInput, Paper, Select, Text, TextInput, Title,
+  Alert, Button, Divider, Grid, Group, NumberInput, Paper, Select, SimpleGrid, Text, TextInput, Title,
 } from '@mantine/core'
+import { IconCheck, IconReceipt, IconUserPlus } from '@tabler/icons-react'
 import { apiFetch, friendlyMessage, money } from '../../lib/api'
 import { discountAmount } from '../../lib/money'
 import { useLedger } from '../../context/LedgerContext'
 import { queryKeys, useAllPrograms, useStudents } from '../../hooks/queries'
 import { useGuardedMutation } from '../../hooks/useGuardedMutation'
 import CourseBreakdown from '../../components/CourseBreakdown'
+import EmptyState from '../../components/EmptyState'
+import PageHeader from '../../components/PageHeader'
 import type { Enrollment } from '../../lib/types'
 
 interface AdmissionForm {
@@ -36,17 +39,6 @@ export default function AdmissionPage() {
   const [form, setForm] = useState<AdmissionForm>({ discount: 0, courseIds: [] })
   const [preview, setPreview] = useState<Enrollment | null>(null)
   const chosenProgram = programs.find(p => p.id === form.programId)
-  // Live money summary before saving; the server recomputes and is authoritative.
-  const selectedCourses = chosenProgram?.courses.filter(c => form.courseIds.includes(c.id)) ?? []
-  const previewTotalFee = selectedCourses.reduce((a, c) => a + c.feeAmount, 0)
-  const previewDiscount = discountAmount(previewTotalFee, Number(form.discount || 0))
-  const previewPayable = previewTotalFee - previewDiscount
-  // Warn (do not block) if this person already has an enrollment in this program.
-  const mobile = form.mobile?.trim() ?? ''
-  const sameMobileQ = useStudents(mobile, 1, 5, mobile.length >= 6)
-  const duplicates = chosenProgram
-    ? (sameMobileQ.data?.items ?? []).filter(s => s.programName === chosenProgram.name)
-    : []
 
   const enroll = useGuardedMutation<Enrollment, EnrollmentInput>({
     mutationFn: body => apiFetch<Enrollment>('/students', { method: 'POST', body }),
@@ -59,65 +51,100 @@ export default function AdmissionPage() {
     onError: e => setErr(friendlyMessage(e)),
   })
 
+  // Live money summary before saving; the server recomputes and is authoritative.
+  const selectedCourses = chosenProgram?.courses.filter(c => form.courseIds.includes(c.id)) ?? []
+  const previewTotalFee = selectedCourses.reduce((a, c) => a + c.feeAmount, 0)
+  const previewDiscount = discountAmount(previewTotalFee, Number(form.discount || 0))
+  const previewPayable = previewTotalFee - previewDiscount
+
+  // Warn (do not block) if this person already has an enrollment in this program.
+  const mobile = form.mobile?.trim() ?? ''
+  const sameMobileQ = useStudents(mobile, 1, 5, mobile.length >= 6)
+  const duplicates = chosenProgram
+    ? (sameMobileQ.data?.items ?? []).filter(s => s.programName === chosenProgram.name)
+    : []
+
+  const toggleCourse = (id: string) => setForm({
+    ...form,
+    courseIds: form.courseIds.includes(id) ? form.courseIds.filter(x => x !== id) : [...form.courseIds, id],
+  })
+
   return <>
-    <Paper p="md" withBorder radius="md" mb="md">
-      <Title order={4} mb="sm">New admission</Title>
-      {programsQ.isError && <Alert color="red" mb="sm">{friendlyMessage(programsQ.error)}</Alert>}
-      {!programsQ.isPending && programs.length === 0 &&
-        <Text size="sm" c="dimmed" mb="sm">No programs yet. Create one in Admin first.</Text>}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12 }}>
-        <TextInput label="Student name" value={form.sname ?? ''}
-          onChange={e => setForm({ ...form, sname: e.target.value })} />
-        <TextInput label="Mobile" value={form.mobile ?? ''}
-          onChange={e => setForm({ ...form, mobile: e.target.value })} />
-        <Select label="Program" data={programs.map(p => ({ value: p.id, label: p.name }))}
-          value={form.programId ?? null}
-          onChange={(v: string | null) => setForm({ ...form, programId: v, courseIds: [] })} />
-        <NumberInput label="Discount %" min={0} max={100} decimalScale={2} value={form.discount}
-          onChange={v => setForm({ ...form, discount: v })} />
-      </div>
+    <PageHeader title="Admission" subtitle="Enroll a student, choose courses and apply a discount." />
 
-      {chosenProgram && <>
-        <Divider label="Choose courses" labelPosition="left" my="md" />
-        <Group>
-          {chosenProgram.courses.map(c => (
-            <Button key={c.id} size="sm"
-              variant={form.courseIds.includes(c.id) ? 'filled' : 'light'}
-              onClick={() => setForm({
-                ...form,
-                courseIds: form.courseIds.includes(c.id)
-                  ? form.courseIds.filter(x => x !== c.id)
-                  : [...form.courseIds, c.id]
-              })}>
-              {c.name} · {money(c.feeAmount)}
-            </Button>
-          ))}
-        </Group>
-      </>}
+    <Grid gutter="lg">
+      <Grid.Col span={{ base: 12, lg: 7 }}>
+        <Paper p="lg">
+          <Title order={5} mb="md">Student details</Title>
+          {programsQ.isError && <Alert color="red" mb="sm">{friendlyMessage(programsQ.error)}</Alert>}
+          {!programsQ.isPending && programs.length === 0 &&
+            <Text size="sm" c="dimmed" mb="sm">No programs yet. Create one in Admin first.</Text>}
 
-      {duplicates.length > 0 && <Alert color="yellow" mt="sm">
-        {duplicates[0].studentName} already has an enrollment in this program. Saving will create another one.
-      </Alert>}
+          <SimpleGrid cols={{ base: 1, sm: 2 }}>
+            <TextInput label="Student name" placeholder="Full name" value={form.sname ?? ''}
+              onChange={e => setForm({ ...form, sname: e.target.value })} />
+            <TextInput label="Mobile" placeholder="01XXXXXXXXX" value={form.mobile ?? ''}
+              onChange={e => setForm({ ...form, mobile: e.target.value })} />
+            <Select label="Program" placeholder="Choose a program"
+              data={programs.map(p => ({ value: p.id, label: p.name }))}
+              value={form.programId ?? null}
+              onChange={(v: string | null) => setForm({ ...form, programId: v, courseIds: [] })} />
+            <NumberInput label="Discount %" min={0} max={100} decimalScale={2} value={form.discount}
+              onChange={v => setForm({ ...form, discount: v })} />
+          </SimpleGrid>
 
-      {selectedCourses.length > 0 && <Text mt="sm" fw={500}>
-        Total fee {money(previewTotalFee)} · Discount {Number(form.discount || 0)}% = {money(previewDiscount)} · Payable {money(previewPayable)}
-      </Text>}
+          {chosenProgram && <>
+            <Divider label="Courses" labelPosition="left" my="md" />
+            <Group>
+              {chosenProgram.courses.map(c => (
+                <Button key={c.id} size="sm"
+                  variant={form.courseIds.includes(c.id) ? 'filled' : 'default'}
+                  leftSection={form.courseIds.includes(c.id) ? <IconCheck size={15} /> : undefined}
+                  onClick={() => toggleCourse(c.id)}>
+                  {c.name} · {money(c.feeAmount)}
+                </Button>
+              ))}
+            </Group>
+          </>}
 
-      <Button mt="md" loading={enroll.isPending}
-        disabled={!branch || !form.programId || form.courseIds.length === 0}
-        onClick={() => enroll.mutateGuarded({
-          studentName: form.sname, mobile: form.mobile, branchId: branch?.id,
-          programId: form.programId ?? undefined, courseIds: form.courseIds,
-          discountPercent: Number(form.discount || 0)
-        })}>Save admission</Button>
-    </Paper>
+          {duplicates.length > 0 && <Alert color="yellow" mt="md" title="Possible duplicate">
+            {duplicates[0].studentName} already has an enrollment in this program. Saving will create another one.
+          </Alert>}
 
-    {preview && <Paper p="md" withBorder radius="md">
-      <Title order={5}>Preview - {preview.studentName}</Title>
-      <CourseBreakdown courses={preview.courses} totalFee={preview.totalFee}
-        discountPercent={preview.discountPercent} discountAmount={preview.discountAmount}
-        totalPayable={preview.totalPayable} />
-      <Title order={4} mt="sm">Payable {money(preview.totalPayable)}</Title>
-    </Paper>}
+          {selectedCourses.length > 0 && <Paper withBorder bg="var(--mantine-color-gray-0)" p="md" mt="md" radius="md">
+            <Group justify="space-between"><Text size="sm" c="dimmed">Total fee</Text><Text className="num">{money(previewTotalFee)}</Text></Group>
+            <Group justify="space-between"><Text size="sm" c="dimmed">Discount {Number(form.discount || 0)}%</Text><Text className="num">-{money(previewDiscount)}</Text></Group>
+            <Divider my={6} />
+            <Group justify="space-between"><Text fw={600}>Payable</Text><Text fw={700} className="num">{money(previewPayable)}</Text></Group>
+          </Paper>}
+
+          <Button mt="lg" leftSection={<IconUserPlus size={16} />} loading={enroll.isPending}
+            disabled={!branch || !form.programId || form.courseIds.length === 0}
+            onClick={() => enroll.mutateGuarded({
+              studentName: form.sname, mobile: form.mobile, branchId: branch?.id,
+              programId: form.programId ?? undefined, courseIds: form.courseIds,
+              discountPercent: Number(form.discount || 0)
+            })}>Save admission</Button>
+        </Paper>
+      </Grid.Col>
+
+      <Grid.Col span={{ base: 12, lg: 5 }}>
+        {preview ? <Paper p="lg">
+          <Title order={5}>Preview - {preview.studentName}</Title>
+          <Text size="sm" c="dimmed" mb="xs">{preview.mobile} · {preview.programName}</Text>
+          <CourseBreakdown courses={preview.courses} totalFee={preview.totalFee}
+            discountPercent={preview.discountPercent} discountAmount={preview.discountAmount}
+            totalPayable={preview.totalPayable} />
+          <Divider my="md" />
+          <Group justify="space-between" align="center">
+            <Text c="dimmed">Payable</Text>
+            <Text fw={700} size="xl" className="num">{money(preview.totalPayable)}</Text>
+          </Group>
+        </Paper> : <Paper p="lg" h="100%">
+          <EmptyState icon={<IconReceipt size={22} />} title="No admission saved yet"
+            description="Fill the form and save to see the course-wise fee, discount and payable." />
+        </Paper>}
+      </Grid.Col>
+    </Grid>
   </>
 }

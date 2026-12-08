@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Alert, Button, Divider, Group, Paper, Table, Text, TextInput, Title } from '@mantine/core'
+import { Alert, Button, Group, Paper, SimpleGrid, Table, Text, TextInput, Title } from '@mantine/core'
+import { IconArrowDownRight, IconArrowUpRight, IconCash, IconChartPie, IconSearch } from '@tabler/icons-react'
 import { bdTime, friendlyMessage, money } from '../../lib/api'
 import { dhakaToday } from '../../lib/time'
 import { useLedger } from '../../context/LedgerContext'
 import { useCollection, useDues } from '../../hooks/queries'
 import ScrollTable from '../../components/ScrollTable'
 import Pager from '../../components/Pager'
+import PageHeader from '../../components/PageHeader'
+import StatCard from '../../components/StatCard'
 
 const PAGE_SIZE = 20
 
@@ -38,52 +41,77 @@ export default function CollectionPage() {
   })
 
   return <>
-    <Group mb="md" align="flex-end">
-      <TextInput type="date" label="Collection date (Dhaka day)" value={date}
-        onChange={e => { setDate(e.target.value); setPaymentsPage(1); setReversalsPage(1) }} />
-      <Button loading={collectionQ.isFetching} disabled={!branch}
-        onClick={() => { if (loaded) void collectionQ.refetch(); else setLoaded(true) }}>Load report</Button>
-      <Button variant="light" disabled={!branch}
-        onClick={() => { if (duesLoaded) void duesQ.refetch(); else setDuesLoaded(true) }}>Branch dues</Button>
-      <TextInput label="Reprint receipt" placeholder="10-digit receipt no" value={reprint}
-        onChange={e => setReprint(e.target.value)}
-        onKeyDown={e => { if (e.key === 'Enter' && reprint.trim()) navigate(`/receipts/${reprint.trim()}`) }} />
-      <Button variant="subtle" component={Link} to={`/receipts/${reprint.trim()}`}
-        disabled={!reprint.trim()}>Open receipt</Button>
-    </Group>
+    <PageHeader title="Daily collection" subtitle="Reconcile a branch's day: payments, reversals and net." />
+
+    <Paper p="md" mb="md">
+      <Group align="flex-end">
+        <TextInput type="date" label="Collection date (Dhaka day)" value={date}
+          onChange={e => { setDate(e.target.value); setPaymentsPage(1); setReversalsPage(1) }} />
+        <Button loading={collectionQ.isFetching} disabled={!branch}
+          onClick={() => { if (loaded) void collectionQ.refetch(); else setLoaded(true) }}>Load report</Button>
+        <Button variant="light" disabled={!branch}
+          onClick={() => { if (duesLoaded) void duesQ.refetch(); else setDuesLoaded(true) }}>Branch dues</Button>
+        <TextInput label="Reprint receipt" placeholder="10-digit receipt no" value={reprint}
+          leftSection={<IconSearch size={15} />}
+          onChange={e => setReprint(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && reprint.trim()) navigate(`/receipts/${reprint.trim()}`) }} />
+        <Button variant="subtle" component={Link} to={`/receipts/${reprint.trim()}`}
+          disabled={!reprint.trim()}>Open receipt</Button>
+      </Group>
+    </Paper>
 
     {collectionQ.isError && <Alert color="red" mb="md">{friendlyMessage(collectionQ.error)}</Alert>}
     {duesQ.isError && <Alert color="red" mb="md">{friendlyMessage(duesQ.error)}</Alert>}
 
-    {collection && <Paper p="md" withBorder radius="md" mb="md">
-      <Title order={4}>{collection.date} · {collection.timeZone}</Title>
-      <Text>Collected {money(collection.totalCollected)} · Reversed {money(collection.totalReversed)} · Net {money(collection.net)}</Text>
-      <Divider my="sm" />
-      <ScrollTable>
-        <Table.Thead><Table.Tr><Table.Th>Receipt</Table.Th><Table.Th>Student</Table.Th><Table.Th>Amount</Table.Th><Table.Th>Received</Table.Th></Table.Tr></Table.Thead>
-        <Table.Tbody>{collection.payments.map(p => <Table.Tr key={p.receiptNo}>
-          <Table.Td><Link to={`/receipts/${p.receiptNo}`}>{p.receiptNo}</Link></Table.Td><Table.Td>{p.studentName}</Table.Td>
-          <Table.Td>{money(p.amount)}</Table.Td><Table.Td>{bdTime(p.receivedAt)}</Table.Td>
-        </Table.Tr>)}</Table.Tbody>
-      </ScrollTable>
-      <Pager {...pageProps(paymentsPage, payTotal, setPaymentsPage)} />
+    {collection && <>
+      <Group justify="space-between" mb="sm">
+        <Title order={4}>{collection.date}</Title>
+        <Text size="sm" c="dimmed">{collection.timeZone}</Text>
+      </Group>
+      <SimpleGrid cols={{ base: 1, sm: 3 }} mb="md">
+        <StatCard label="Collected" value={money(collection.totalCollected)} color="teal" icon={<IconArrowUpRight size={20} />} />
+        <StatCard label="Reversed" value={money(collection.totalReversed)} color="red" icon={<IconArrowDownRight size={20} />} />
+        <StatCard label="Net" value={money(collection.net)} color="indigo" icon={<IconCash size={20} />} />
+      </SimpleGrid>
 
-      {revTotal > 0 && <>
-        <Divider my="sm" label="Reversed on this day" labelPosition="left" />
+      <Paper p="lg" mb="md">
+        <Title order={5} mb="sm">Payments</Title>
         <ScrollTable>
-          <Table.Thead><Table.Tr><Table.Th>Receipt</Table.Th><Table.Th>Student</Table.Th><Table.Th>Amount</Table.Th><Table.Th>Reversed</Table.Th><Table.Th>Reason</Table.Th></Table.Tr></Table.Thead>
+          <Table.Thead><Table.Tr><Table.Th>Receipt</Table.Th><Table.Th>Student</Table.Th><Table.Th ta="right">Amount</Table.Th><Table.Th>Received</Table.Th></Table.Tr></Table.Thead>
+          <Table.Tbody>{collection.payments.map(p => <Table.Tr key={p.receiptNo}>
+            <Table.Td><Link className="mono" to={`/receipts/${p.receiptNo}`}>{p.receiptNo}</Link></Table.Td>
+            <Table.Td>{p.studentName}</Table.Td>
+            <Table.Td ta="right" className="num">{money(p.amount)}</Table.Td><Table.Td>{bdTime(p.receivedAt)}</Table.Td>
+          </Table.Tr>)}</Table.Tbody>
+        </ScrollTable>
+        <Pager {...pageProps(paymentsPage, payTotal, setPaymentsPage)} />
+      </Paper>
+
+      {revTotal > 0 && <Paper p="lg" mb="md">
+        <Title order={5} mb="sm">Reversed on this day</Title>
+        <ScrollTable>
+          <Table.Thead><Table.Tr><Table.Th>Receipt</Table.Th><Table.Th>Student</Table.Th><Table.Th ta="right">Amount</Table.Th><Table.Th>Reversed</Table.Th><Table.Th>Reason</Table.Th></Table.Tr></Table.Thead>
           <Table.Tbody>{collection.reversals.map(r => <Table.Tr key={r.receiptNo}>
-            <Table.Td><Link to={`/receipts/${r.receiptNo}`}>{r.receiptNo}</Link></Table.Td><Table.Td>{r.studentName}</Table.Td>
-            <Table.Td>-{money(r.amount)}</Table.Td><Table.Td>{bdTime(r.reversedAt)}</Table.Td><Table.Td>{r.reason}</Table.Td>
+            <Table.Td><Link className="mono" to={`/receipts/${r.receiptNo}`}>{r.receiptNo}</Link></Table.Td>
+            <Table.Td>{r.studentName}</Table.Td>
+            <Table.Td ta="right" className="num">-{money(r.amount)}</Table.Td>
+            <Table.Td>{bdTime(r.reversedAt)}</Table.Td><Table.Td>{r.reason}</Table.Td>
           </Table.Tr>)}</Table.Tbody>
         </ScrollTable>
         <Pager {...pageProps(reversalsPage, revTotal, setReversalsPage)} />
-      </>}
-    </Paper>}
+      </Paper>}
+    </>}
 
-    {dueReport && <Paper p="md" withBorder radius="md">
-      <Title order={4}>Due by program · total {money(dueReport.totalDue)}</Title>
-      {dueReport.byProgram.map(p => <Text key={p.programId}>{p.programName}: {money(p.due)} ({p.students} students)</Text>)}
+    {dueReport && <Paper p="lg">
+      <Group justify="space-between" mb="sm">
+        <Title order={4}>Due by program</Title>
+        <Text fw={700} className="num">Total {money(dueReport.totalDue)}</Text>
+      </Group>
+      {dueReport.byProgram.length === 0 && <Text c="dimmed" size="sm">No enrollments at this branch.</Text>}
+      {dueReport.byProgram.map(p => <Group key={p.programId} justify="space-between" py={4}>
+        <Group gap="xs"><IconChartPie size={15} color="var(--mantine-color-dimmed)" /><Text>{p.programName}</Text></Group>
+        <Text size="sm" c="dimmed">{p.students} students · <span className="num">{money(p.due)}</span></Text>
+      </Group>)}
     </Paper>}
   </>
 }

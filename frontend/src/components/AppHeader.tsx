@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Button, Group, Select, Text, Title } from '@mantine/core'
-import { IconWallet } from '@tabler/icons-react'
+import { Button, Group, Select, Text, ThemeIcon, Title } from '@mantine/core'
+import { IconArrowLeft, IconBuildingBank, IconSettings, IconWallet } from '@tabler/icons-react'
 import { useLedger } from '../context/LedgerContext'
 import { useBranches } from '../hooks/queries'
 import { reconcileBranch } from '../lib/branch'
@@ -27,22 +27,31 @@ export default function AppHeader() {
   }, [branchesQ.isSuccess, branches, branch, selectBranch])
 
   return (
-    <Group h="100%" px="md" justify="space-between">
-      <Group>
-        <IconWallet size={22} color="var(--mantine-color-blue-6)" />
-        <Title order={4}>Student Fee &amp; Due Ledger</Title>
+    <Group h="100%" px="md" justify="space-between" wrap="nowrap">
+      <Group gap="sm" wrap="nowrap">
+        <ThemeIcon size={40} radius="md" variant="gradient" gradient={{ from: 'indigo', to: 'cyan' }}>
+          <IconWallet size={22} />
+        </ThemeIcon>
+        <div>
+          <Title order={4} lh={1.1}>Student Fee &amp; Due Ledger</Title>
+          <Text size="xs" c="dimmed" visibleFrom="sm">Multi-branch fee collection</Text>
+        </div>
       </Group>
       {isAdmin ? (
-        <Button component={Link} to="/" variant="light">← Cashier dashboard</Button>
+        <Button component={Link} to="/" variant="light" leftSection={<IconArrowLeft size={16} />}>
+          Cashier dashboard
+        </Button>
       ) : (
-        <Group>
-          <Text size="sm" c="dimmed">Cashier branch</Text>
+        <Group gap="sm" wrap="nowrap">
           {branchesQ.isError
             ? <Text c="red" size="sm">Cannot load branches</Text>
             : <Select data={branches.map(b => ({ value: b.id, label: `${b.code} - ${b.name}` }))}
-                value={branch?.id ?? null} placeholder="Select branch" w={260}
+                value={branch?.id ?? null} placeholder="Select branch" w={240}
+                leftSection={<IconBuildingBank size={16} />} searchable
                 onChange={(v: string | null) => selectBranch(branches.find(x => x.id === v) ?? null)} />}
-          <Button component={Link} to="/admin" variant="light">Admin</Button>
+          <Button component={Link} to="/admin" variant="subtle" leftSection={<IconSettings size={16} />}>
+            Admin
+          </Button>
         </Group>
       )}
     </Group>

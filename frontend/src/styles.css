@@ -1,4 +1,20 @@
-body { margin: 0; }
+body { margin: 0; background: var(--mantine-color-gray-0); }
+
+/* Header sits above the page with a soft blur and hairline. */
+.mantine-AppShell-header {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--mantine-color-gray-2);
+}
+
+/* Tabular numbers keep money columns aligned. */
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+/* Receipt card: centered, dashed separators, monospace figures. */
+.receipt-card { max-width: 520px; margin: 0 auto; }
+.receipt-head { text-align: center; }
+.receipt-divider { border-top: 1px dashed var(--mantine-color-gray-5); margin: 14px 0; }
 
 /* Printing shows only the receipt card. */
 @media print {

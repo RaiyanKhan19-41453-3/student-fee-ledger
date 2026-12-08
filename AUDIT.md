@@ -64,6 +64,7 @@ UI:
 - Wide tables forced the mobile viewport open: they now scroll inside their card.
 - Print CSS verified in print media; a student name containing HTML is rendered as text.
 - Whole-Taka inputs no longer accept decimals.
+- The UI was functional but plain: a small design system and restyled screens were added with no behavior change (E2E still passes, no overflow at 390 px).
 - Student details lacked the course-wise fee/discount/payable table the brief requires: a shared component now renders it, and the payments table shows branch names.
 - `CORS_ORIGINS` was read by the backend but never forwarded by Compose: `.env.example` plus Compose interpolation added and verified with a custom origin.
 

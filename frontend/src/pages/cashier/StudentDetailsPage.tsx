@@ -2,16 +2,19 @@ import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  Badge, Button, Group, NumberInput, Paper, SimpleGrid, Table, Text, TextInput, Title,
+  Badge, Button, Divider, Grid, Group, NumberInput, Paper, SimpleGrid, Table, Text, TextInput, Title,
 } from '@mantine/core'
+import { IconArrowLeft, IconCash, IconDiscount2, IconPrinter, IconReceipt, IconWallet } from '@tabler/icons-react'
 import { ApiError, apiFetch, bdTime, friendlyMessage, money, newIdempotencyKey } from '../../lib/api'
 import { dhakaLocalToUtc } from '../../lib/time'
 import { useLedger } from '../../context/LedgerContext'
 import { queryKeys, useBranches, useStudent } from '../../hooks/queries'
 import { useGuardedMutation } from '../../hooks/useGuardedMutation'
 import ScrollTable from '../../components/ScrollTable'
-import CourseBreakdown from '../../components/CourseBreakdown'
 import Pager from '../../components/Pager'
+import PageHeader from '../../components/PageHeader'
+import StatCard from '../../components/StatCard'
+import CourseBreakdown from '../../components/CourseBreakdown'
 import type { Payment, Reversal } from '../../lib/types'
 
 interface PaymentForm {
@@ -45,6 +48,7 @@ export default function StudentDetailsPage() {
     onSuccess: payment => {
       paymentKey.current = null
       setForm({})
+      setPaymentsPage(1)
       setLastPayment(payment)
       setNotice('Payment recorded.')
       refresh()
@@ -70,110 +74,121 @@ export default function StudentDetailsPage() {
 
   const detail = studentQ.data
   const e = detail.enrollment
-  // Show each reversal next to its payment, not just a REVERSED badge.
   const paymentsTotal = detail.paymentsTotal
   const paymentsPageCount = Math.max(1, Math.ceil(paymentsTotal / 10))
-  const reversalOf: Record<string, Reversal> =
-    Object.fromEntries(detail.reversals.map(r => [r.paymentId, r]))
+  // Show each reversal next to its payment, not just a REVERSED badge.
+  const reversalOf: Record<string, Reversal> = Object.fromEntries(detail.reversals.map(r => [r.paymentId, r]))
   const branchLabel = (id: string): string => {
     const b = (branchesQ.data ?? []).find(x => x.id === id)
     return b ? `${b.code} - ${b.name}` : id
   }
 
   return <>
-    <Button component={Link} to="/students" variant="subtle" size="xs" mb="sm">← Back to student list</Button>
-    <Group justify="space-between" mb="md">
-      <div>
-        <Title order={3}>{e.studentName}</Title>
-        <Text c="dimmed">{e.mobile} · {e.programName}</Text>
-      </div>
+    <PageHeader
+      title={<Group gap="sm"><Button component={Link} to="/students" variant="subtle" size="compact-sm"
+        leftSection={<IconArrowLeft size={15} />}>Back</Button>{e.studentName}</Group>}
+      subtitle={`${e.mobile} · ${e.programName}`}>
       <Badge size="lg" color={e.due > 0 ? 'orange' : 'green'}>Due {money(e.due)}</Badge>
-    </Group>
+    </PageHeader>
 
-    <SimpleGrid cols={{ base: 1, sm: 3 }} mb="md">
-      <Paper p="sm" withBorder><Text size="xs" c="dimmed">Payable</Text><Text fw={700}>{money(e.totalPayable)}</Text></Paper>
-      <Paper p="sm" withBorder><Text size="xs" c="dimmed">Collected</Text><Text fw={700}>{money(e.totalPaid)}</Text></Paper>
-      <Paper p="sm" withBorder><Text size="xs" c="dimmed">Discount</Text><Text fw={700}>{e.discountPercent}% = {money(e.discountAmount)}</Text></Paper>
-    </SimpleGrid>
+    <Grid gutter="lg">
+      <Grid.Col span={{ base: 12, lg: 7 }}>
+        <SimpleGrid cols={{ base: 1, sm: 3 }} mb="md">
+          <StatCard label="Payable" value={money(e.totalPayable)} icon={<IconWallet size={20} />} />
+          <StatCard label="Collected" value={money(e.totalPaid)} color="teal" icon={<IconCash size={20} />} />
+          <StatCard label="Discount" value={money(e.discountAmount)} hint={`${e.discountPercent}%`} color="orange" icon={<IconDiscount2 size={20} />} />
+        </SimpleGrid>
 
-    <Paper p="md" withBorder radius="md" mb="md">
-      <Title order={5}>Course-wise breakdown</Title>
-      <CourseBreakdown courses={e.courses} totalFee={e.totalFee} discountPercent={e.discountPercent}
-        discountAmount={e.discountAmount} totalPayable={e.totalPayable} />
-    </Paper>
+        {lastPayment && <Paper p="md" mb="md" style={{ borderLeft: '4px solid var(--mantine-color-teal-6)' }}>
+          <Group justify="space-between">
+            <div>
+              <Text fw={600}>Payment recorded · <span className="mono">{lastPayment.receiptNo}</span></Text>
+              <Text size="sm" c="dimmed">{money(lastPayment.amount)} · {bdTime(lastPayment.receivedAt)} (Dhaka)</Text>
+            </div>
+            <Group>
+              <Button component={Link} to={`/receipts/${lastPayment.receiptNo}`} leftSection={<IconPrinter size={15} />}>Print receipt</Button>
+              <Button variant="subtle" onClick={() => setLastPayment(null)}>Dismiss</Button>
+            </Group>
+          </Group>
+        </Paper>}
 
-    {lastPayment && <Paper p="md" withBorder radius="md" mb="md">
-      <Group justify="space-between">
-        <div>
-          <Text fw={600}>Payment recorded · receipt {lastPayment.receiptNo}</Text>
-          <Text size="sm" c="dimmed">{money(lastPayment.amount)} · {bdTime(lastPayment.receivedAt)} (Dhaka)</Text>
-        </div>
-        <Group>
-          <Button component={Link} to={`/receipts/${lastPayment.receiptNo}`}>Print receipt</Button>
-          <Button variant="subtle" onClick={() => setLastPayment(null)}>Dismiss</Button>
-        </Group>
-      </Group>
-    </Paper>}
+        <Paper p="lg" mb="md">
+          <Title order={5} mb="md">Take money</Title>
+          <form onSubmit={ev => {
+            ev.preventDefault()
+            if (!branch || e.due <= 0 || !form.amount) return
+            paymentKey.current ??= newIdempotencyKey()
+            pay.mutateGuarded({ amount: Number(form.amount), receivedAt: dhakaLocalToUtc(form.receivedAt) })
+          }}>
+            <Group align="flex-end">
+              <NumberInput label="Amount (whole Taka)" min={1} decimalScale={0} allowDecimal={false}
+                value={form.amount ?? 0} onChange={v => setForm({ ...form, amount: v })} />
+              <TextInput type="datetime-local" label="Received at (optional, Dhaka time)"
+                value={form.receivedAt ?? ''} onChange={ev => setForm({ ...form, receivedAt: ev.target.value })} />
+              <Button type="submit" loading={pay.isPending} disabled={!branch || e.due <= 0 || !form.amount}>Take money</Button>
+              <Button type="button" variant="light" disabled={e.due <= 0}
+                onClick={() => setForm({ ...form, amount: e.due })}>Pay full due ({money(e.due)})</Button>
+            </Group>
+          </form>
+        </Paper>
 
-    <Paper p="md" withBorder radius="md" mb="md">
-      <Title order={5} mb="sm">Take money</Title>
-      <form onSubmit={ev => {
-        ev.preventDefault()
-        if (!branch || e.due <= 0 || !form.amount) return
-        paymentKey.current ??= newIdempotencyKey()
-        pay.mutateGuarded({ amount: Number(form.amount), receivedAt: dhakaLocalToUtc(form.receivedAt) })
-      }}>
-        <Group align="flex-end">
-          <NumberInput label="Amount (whole Taka)" min={1} decimalScale={0} allowDecimal={false}
-            value={form.amount ?? 0} onChange={v => setForm({ ...form, amount: v })} />
-          <TextInput type="datetime-local" label="Received at (optional, Dhaka time)"
-            value={form.receivedAt ?? ''} onChange={ev => setForm({ ...form, receivedAt: ev.target.value })} />
-          <Button type="submit" loading={pay.isPending} disabled={!branch || e.due <= 0 || !form.amount}>Take money</Button>
-          <Button type="button" variant="light" disabled={e.due <= 0}
-            onClick={() => setForm({ ...form, amount: e.due })}>Pay full due ({money(e.due)})</Button>
-        </Group>
-      </form>
-    </Paper>
+        <Paper p="lg">
+          <Group justify="space-between" mb="xs">
+            <Title order={5}>Payments &amp; reversals</Title>
+          </Group>
+          <TextInput mb="md" label="Reason for the next reversal (required)"
+            placeholder="e.g. Wrong student / wrong amount"
+            value={form.reason ?? ''} onChange={ev => setForm({ ...form, reason: ev.target.value })} />
+          <ScrollTable striped>
+            <Table.Thead><Table.Tr>
+              <Table.Th>Receipt</Table.Th><Table.Th>Branch</Table.Th><Table.Th ta="right">Amount</Table.Th>
+              <Table.Th>Received (Dhaka)</Table.Th><Table.Th>Status</Table.Th><Table.Th />
+            </Table.Tr></Table.Thead>
+            <Table.Tbody>{detail.payments.map(p => (
+              <Table.Tr key={p.id}>
+                <Table.Td className="mono">{p.receiptNo}</Table.Td><Table.Td>{branchLabel(p.branchId)}</Table.Td>
+                <Table.Td ta="right" className="num">{money(p.amount)}</Table.Td>
+                <Table.Td>{bdTime(p.receivedAt)}</Table.Td>
+                <Table.Td>
+                  <Badge color={p.isReversed ? 'gray' : 'green'}>{p.isReversed ? 'REVERSED' : 'ACTIVE'}</Badge>
+                  {p.isReversed && reversalOf[p.id] && <Text size="xs" c="dimmed" mt={4}>
+                    {bdTime(reversalOf[p.id].reversedAt)} · {reversalOf[p.id].reason}
+                  </Text>}
+                </Table.Td>
+                <Table.Td>
+                  <Group gap="xs" wrap="nowrap">
+                    <Button component={Link} to={`/receipts/${p.receiptNo}`} size="xs" variant="subtle">Print</Button>
+                    {!p.isReversed && (pendingReverse === p.id
+                      ? <>
+                          <Button size="xs" color="red" loading={reverse.isPending} disabled={!form.reason?.trim()}
+                            onClick={() => reverse.mutateGuarded({ paymentId: p.id, reason: form.reason ?? '' })}>Confirm</Button>
+                          <Button size="xs" variant="subtle" onClick={() => setPendingReverse(null)}>Cancel</Button>
+                        </>
+                      : <Button size="xs" variant="light" color="red" disabled={!form.reason?.trim()}
+                          onClick={() => setPendingReverse(p.id)}>Reverse</Button>)}
+                  </Group>
+                </Table.Td>
+              </Table.Tr>
+            ))}</Table.Tbody>
+          </ScrollTable>
+          <Pager page={paymentsPage} pageCount={paymentsPageCount} total={paymentsTotal}
+            from={paymentsTotal ? (paymentsPage - 1) * 10 + 1 : 0}
+            to={Math.min(paymentsPage * 10, paymentsTotal)} setPage={setPaymentsPage} />
+        </Paper>
+      </Grid.Col>
 
-    <Title order={5} mb="sm">Payments &amp; reversals</Title>
-    <TextInput mb="sm" label="Reason for the next reversal (required)"
-      placeholder="e.g. Wrong student / wrong amount"
-      value={form.reason ?? ''} onChange={ev => setForm({ ...form, reason: ev.target.value })} />
-    <Paper withBorder radius="md">
-      <ScrollTable striped>
-        <Table.Thead><Table.Tr>
-          <Table.Th>Receipt</Table.Th><Table.Th>Branch</Table.Th><Table.Th>Amount</Table.Th>
-          <Table.Th>Received (Dhaka)</Table.Th><Table.Th>Status</Table.Th><Table.Th />
-        </Table.Tr></Table.Thead>
-        <Table.Tbody>{detail.payments.map(p => (
-          <Table.Tr key={p.id}>
-            <Table.Td>{p.receiptNo}</Table.Td><Table.Td>{branchLabel(p.branchId)}</Table.Td><Table.Td>{money(p.amount)}</Table.Td>
-            <Table.Td>{bdTime(p.receivedAt)}</Table.Td>
-            <Table.Td>
-              <Badge color={p.isReversed ? 'gray' : 'green'}>{p.isReversed ? 'REVERSED' : 'ACTIVE'}</Badge>
-              {p.isReversed && reversalOf[p.id] && <Text size="xs" c="dimmed" mt={4}>
-                {bdTime(reversalOf[p.id].reversedAt)} · {reversalOf[p.id].reason}
-              </Text>}
-            </Table.Td>
-            <Table.Td>
-              <Group gap="xs">
-                <Button component={Link} to={`/receipts/${p.receiptNo}`} size="xs" variant="subtle">Print</Button>
-                {!p.isReversed && (pendingReverse === p.id
-                  ? <>
-                      <Button size="xs" color="red" loading={reverse.isPending} disabled={!form.reason?.trim()}
-                        onClick={() => reverse.mutateGuarded({ paymentId: p.id, reason: form.reason ?? '' })}>Confirm</Button>
-                      <Button size="xs" variant="subtle" onClick={() => setPendingReverse(null)}>Cancel</Button>
-                    </>
-                  : <Button size="xs" variant="light" color="red" disabled={!form.reason?.trim()}
-                      onClick={() => setPendingReverse(p.id)}>Reverse</Button>)}
-              </Group>
-            </Table.Td>
-          </Table.Tr>
-        ))}</Table.Tbody>
-      </ScrollTable>
-      <Pager page={paymentsPage} pageCount={paymentsPageCount} total={paymentsTotal}
-        from={paymentsTotal ? (paymentsPage - 1) * 10 + 1 : 0}
-        to={Math.min(paymentsPage * 10, paymentsTotal)} setPage={setPaymentsPage} />
-    </Paper>
+      <Grid.Col span={{ base: 12, lg: 5 }}>
+        <Paper p="lg">
+          <Group justify="space-between" mb="xs">
+            <Title order={5}>Course-wise breakdown</Title>
+            <IconReceipt size={18} color="var(--mantine-color-dimmed)" />
+          </Group>
+          <CourseBreakdown courses={e.courses} totalFee={e.totalFee} discountPercent={e.discountPercent}
+            discountAmount={e.discountAmount} totalPayable={e.totalPayable} />
+          <Divider my="md" />
+          <Text size="xs" c="dimmed">Admitted {bdTime(e.createdAt)} (Dhaka) · enrollment <span className="mono">{e.id}</span></Text>
+        </Paper>
+      </Grid.Col>
+    </Grid>
   </>
 }

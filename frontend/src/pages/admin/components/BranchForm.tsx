@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Button, Paper, TextInput, Title } from '@mantine/core'
+import { Button, Group, Paper, TextInput, Title } from '@mantine/core'
+import { IconBuildingBank } from '@tabler/icons-react'
 import { apiFetch, friendlyMessage } from '../../../lib/api'
 import { useLedger } from '../../../context/LedgerContext'
 import { queryKeys } from '../../../hooks/queries'
@@ -29,7 +30,7 @@ export default function BranchForm() {
 
   return (
     <Paper p="md" withBorder radius="md">
-      <Title order={5} mb="sm">New branch</Title>
+      <Group gap="xs" mb="sm"><IconBuildingBank size={17} /><Title order={5}>New branch</Title></Group>
       <TextInput label="Code (2 digits)" placeholder="01" maxLength={2} value={form.code ?? ''}
         onChange={e => setForm({ ...form, code: e.target.value })} />
       <TextInput label="Name" placeholder="Dhaka - Dhanmondi" mt="sm" value={form.name ?? ''}

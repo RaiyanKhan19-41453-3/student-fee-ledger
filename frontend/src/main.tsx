@@ -2,14 +2,26 @@ import React, { type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MantineProvider, createTheme } from '@mantine/core'
+import { Badge, Button, MantineProvider, Paper, Table, createTheme } from '@mantine/core'
 import '@mantine/core/styles.css'
 import App from './App'
 import { LedgerProvider } from './context/LedgerContext'
 import { ApiError } from './lib/api'
 import './styles.css'
 
-const theme = createTheme({ primaryColor: 'blue', defaultRadius: 'md' })
+const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+const theme = createTheme({
+  primaryColor: 'indigo',
+  defaultRadius: 'lg',
+  fontFamily: FONT,
+  headings: { fontFamily: FONT, fontWeight: '700' },
+  components: {
+    Paper: Paper.extend({ defaultProps: { withBorder: true, radius: 'lg', shadow: 'xs' } }),
+    Button: Button.extend({ defaultProps: { radius: 'md' } }),
+    Badge: Badge.extend({ defaultProps: { variant: 'light' } }),
+    Table: Table.extend({ defaultProps: { verticalSpacing: 'sm', horizontalSpacing: 'md' } }),
+  },
+})
 
 const queryClient = new QueryClient({
   defaultOptions: {

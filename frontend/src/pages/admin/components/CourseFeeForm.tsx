@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Button, NumberInput, Paper, Select, Title } from '@mantine/core'
+import { Button, Group, NumberInput, Paper, Select, Title } from '@mantine/core'
+import { IconCurrencyTaka } from '@tabler/icons-react'
 import { apiFetch, friendlyMessage, money } from '../../../lib/api'
 import { useLedger } from '../../../context/LedgerContext'
 import { queryKeys } from '../../../hooks/queries'
@@ -26,7 +27,7 @@ export default function CourseFeeForm({ programs }: { programs: Program[] }) {
 
   return (
     <Paper p="md" withBorder radius="md">
-      <Title order={5} mb="sm">Change course fee</Title>
+      <Group gap="xs" mb="sm"><IconCurrencyTaka size={17} /><Title order={5}>Change course fee</Title></Group>
       <Select label="Course"
         data={programs.flatMap(p => p.courses.map(c => ({ value: c.id, label: `${c.name} - ${money(c.feeAmount)}` })))}
         value={courseId} onChange={setCourseId} />

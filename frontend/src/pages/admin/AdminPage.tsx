@@ -1,6 +1,7 @@
-import { Alert, SimpleGrid, Title } from '@mantine/core'
+import { Alert, SimpleGrid } from '@mantine/core'
 import { friendlyMessage } from '../../lib/api'
 import { useAllPrograms } from '../../hooks/queries'
+import PageHeader from '../../components/PageHeader'
 import BranchForm from './components/BranchForm'
 import ProgramForm from './components/ProgramForm'
 import CourseFeeForm from './components/CourseFeeForm'
@@ -12,7 +13,7 @@ export default function AdminPage() {
   const programs = programsQ.data ?? []
 
   return <>
-    <Title order={3} mb="md">Admin setup</Title>
+    <PageHeader title="Admin setup" subtitle="Branches, programs and course fees." />
     {programsQ.isError && <Alert color="red" mb="md">{friendlyMessage(programsQ.error)}</Alert>}
     <SimpleGrid cols={{ base: 1, md: 3 }}>
       <BranchForm />

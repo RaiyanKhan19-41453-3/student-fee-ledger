@@ -1,8 +1,12 @@
 import { useQueries } from '@tanstack/react-query'
-import { Alert, Badge, Group, Paper, SimpleGrid, Text, Title } from '@mantine/core'
+import { Badge, Group, Paper, SimpleGrid, Skeleton, Text } from '@mantine/core'
+import { IconArrowDownRight, IconArrowUpRight, IconBuildingBank, IconCash } from '@tabler/icons-react'
 import { apiFetch, friendlyMessage, money } from '../../lib/api'
 import { dhakaToday } from '../../lib/time'
 import { queryKeys, useBranches } from '../../hooks/queries'
+import PageHeader from '../../components/PageHeader'
+import StatCard from '../../components/StatCard'
+import EmptyState from '../../components/EmptyState'
 import type { CollectionReport } from '../../lib/types'
 
 /** Today's collection for every branch, using the existing collection endpoint. */
@@ -26,37 +30,41 @@ export default function DashboardPage() {
   const reversed = rows.reduce((a, r) => a + (r.report?.totalReversed ?? 0), 0)
 
   return <>
-    <Group justify="space-between" mb="md">
-      <Title order={3}>Today at a glance</Title>
-      <Text c="dimmed">{today} (Dhaka)</Text>
-    </Group>
+    <PageHeader title="Dashboard" subtitle={`Today at a glance · ${today} (Dhaka)`} />
 
-    {branchesQ.isError && <Alert color="red" mb="md">{friendlyMessage(branchesQ.error)}</Alert>}
-    {!branchesQ.isPending && branches.length === 0 &&
-      <Text c="dimmed">No branches yet. Create one in Admin.</Text>}
-
-    <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
-      {rows.map(({ branch, report, error }) => (
-        <Paper key={branch.id} p="md" withBorder radius="md">
-          <Text fw={600}>{branch.code} - {branch.name}</Text>
-          {report ? <>
-            <Text size="sm" mt="xs">Collected {money(report.totalCollected)}</Text>
-            <Text size="sm">Reversed {money(report.totalReversed)}</Text>
-            <Badge mt="xs" color={report.net >= 0 ? 'green' : 'red'}>Net {money(report.net)}</Badge>
-            <Text size="xs" c="dimmed" mt="xs">
-              {report.payments.length} payment{report.payments.length === 1 ? '' : 's'},{' '}
-              {report.reversals.length} reversal{report.reversals.length === 1 ? '' : 's'}
-            </Text>
-          </> : error
-            ? <Text size="sm" c="red" mt="xs">{friendlyMessage(error)}</Text>
-            : <Text size="sm" c="dimmed" mt="xs">Loading…</Text>}
-        </Paper>
-      ))}
+    <SimpleGrid cols={{ base: 1, sm: 3 }} mb="lg">
+      <StatCard label="Collected today" value={money(collected)} color="teal" icon={<IconArrowUpRight size={20} />} />
+      <StatCard label="Reversed today" value={money(reversed)} color="red" icon={<IconArrowDownRight size={20} />} />
+      <StatCard label="Net today" value={money(collected - reversed)} color="indigo" icon={<IconCash size={20} />} />
     </SimpleGrid>
 
-    {branches.length > 0 && <Paper mt="md" p="md" withBorder radius="md">
-      <Text fw={600}>All branches today</Text>
-      <Text>Collected {money(collected)} · Reversed {money(reversed)} · Net {money(collected - reversed)}</Text>
-    </Paper>}
+    {branchesQ.isError && <Text c="red" mb="md">{friendlyMessage(branchesQ.error)}</Text>}
+
+    {!branchesQ.isPending && branches.length === 0
+      ? <Paper p="lg"><EmptyState icon={<IconBuildingBank size={22} />} title="No branches yet"
+          description="Create a branch in Admin to see its daily collection here." /></Paper>
+      : <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
+          {rows.map(({ branch, report, error }) => (
+            <Paper key={branch.id} p="lg">
+              <Group justify="space-between" align="flex-start" mb="xs" wrap="nowrap">
+                <div>
+                  <Text fw={600}>{branch.name}</Text>
+                  <Text size="xs" c="dimmed">Branch {branch.code}</Text>
+                </div>
+                {report && <Badge color={report.net >= 0 ? 'green' : 'red'}>{money(report.net)}</Badge>}
+              </Group>
+              {report ? <>
+                <Group justify="space-between"><Text size="sm" c="dimmed">Collected</Text><Text size="sm" className="num">{money(report.totalCollected)}</Text></Group>
+                <Group justify="space-between"><Text size="sm" c="dimmed">Reversed</Text><Text size="sm" className="num">{money(report.totalReversed)}</Text></Group>
+                <Text size="xs" c="dimmed" mt="xs">
+                  {report.paymentTotal} payment{report.paymentTotal === 1 ? '' : 's'},{' '}
+                  {report.reversalTotal} reversal{report.reversalTotal === 1 ? '' : 's'}
+                </Text>
+              </> : error
+                ? <Text size="sm" c="red">{friendlyMessage(error)}</Text>
+                : <Skeleton h={60} mt="sm" />}
+            </Paper>
+          ))}
+        </SimpleGrid>}
   </>
 }

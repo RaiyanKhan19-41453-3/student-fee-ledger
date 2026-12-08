@@ -202,6 +202,12 @@ Where the brief was silent, these are the choices made and why. Also notes produ
 119. **Every list read is server-paged.** Programs, the student list, payment history and both collection row lists accept optional page/size parameters (all-or-nothing pairs, size 1..200) and keep whole-set totals: `X-Total-Count` for programs and students, `X-Payments-Total-Count` for a student's payments, and `paymentTotal`/`reversalTotal` plus unchanged money totals in the collection report. Without parameters each endpoint returns everything, so the brief's contract still holds.
 120. **Paged query keys must share a prefix for invalidation.** After a payment the details query was not refetched because the invalidation key `['student', id, null, null]` is not a prefix of `['student', id, 1, 10]`. It is now `['student', id]` plus page/size. The Playwright cashier flow caught it (payment alert shown while Collected stayed 0).
 
+## Fifteenth pass (UI polish, requested)
+
+121. **A small design system instead of ad-hoc styling:** a Mantine theme (indigo primary, rounded corners, soft shadows), plus shared `PageHeader`, `StatCard`, `EmptyState` and `ScrollTable` components.
+122. **Every screen was restyled** (header with brand mark, icon navigation, admission split into form and live preview, stat cards on details/collection/dashboard, receipt styled as a receipt), **without changing labels or flows** that tests and cashiers rely on; the Playwright suite still passes.
+123. **Responsive check:** all seven routes were measured at a 390 px viewport with no horizontal overflow.
+
 ## What would change in production
 
 - Real payment gateway integration with settlement reconciliation (server-side idempotency already exists, item 73).
