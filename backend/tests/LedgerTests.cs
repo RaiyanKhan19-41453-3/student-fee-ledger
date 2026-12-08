@@ -410,7 +410,7 @@ public class LedgerTests : IClassFixture<LedgerFixture>
     }
 
     [Fact]
-    public async Task SameMobileSharesOneStudentRow_AndLatestNameWins()
+    public async Task SameMobileKeepsPerEnrollmentNameSnapshots()
     {
         using var c = Client();
         var b = await NewBranchAsync(c);
@@ -428,15 +428,27 @@ public class LedgerTests : IClassFixture<LedgerFixture>
             return (await r.Content.ReadFromJsonAsync<EnrollResp>())!;
         }
 
-        await Admit("First Name");
-        var second = await Admit("Corrected Name");
-        Assert.Equal("Corrected Name", second.StudentName);
+        var first = await Admit("First Name");
+        var pay = await PayAsync(c, first.Id, b, 100);
+        var second = await Admit("Second Name");
+        Assert.Equal("First Name", first.StudentName);
+        Assert.Equal("Second Name", second.StudentName);
+
+        // The earlier admission is never rewritten, and the master row is not
+        // overwritten either (siblings can share a mobile).
+        var firstAgain = await c.GetFromJsonAsync<Envelope>($"/students/{first.Id}");
+        Assert.Equal("First Name", firstAgain!.Enrollment.StudentName);
+
+        // An old receipt must reprint the name it was issued with.
+        var receipt = await c.GetFromJsonAsync<ReceiptResp>($"/receipts/{pay.ReceiptNo}");
+        Assert.Equal("First Name", receipt!.StudentName);
 
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
         Assert.Equal(1, await db.Students.CountAsync(s => s.Mobile == mobile));
-        var studentId = await db.Students.Where(s => s.Mobile == mobile).Select(s => s.Id).SingleAsync();
-        Assert.Equal(2, await db.Enrollments.CountAsync(e => e.StudentId == studentId));
+        var studentRow = await db.Students.SingleAsync(s => s.Mobile == mobile);
+        Assert.Equal("First Name", studentRow.Name);
+        Assert.Equal(2, await db.Enrollments.CountAsync(e => e.StudentId == studentRow.Id));
     }
 
     [Fact]
@@ -570,6 +582,35 @@ public class LedgerTests : IClassFixture<LedgerFixture>
             var r = await c.GetAsync($"/branches/{b}/collections?date={date}");
             Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         }
+    }
+
+    [Fact]
+    public async Task PaymentAcceptsBranchIdInTheBody()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+
+        // No X-Branch-Id header this time.
+        var r = await c.PostAsJsonAsync($"/students/{sid}/payments", new { amount = 100, branchId = b });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        Assert.Equal(b, (await r.Content.ReadFromJsonAsync<PaymentResp>())!.BranchId);
+    }
+
+    [Fact]
+    public async Task PaymentAboveTheOldCapReturns422()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+
+        var req = new HttpRequestMessage(HttpMethod.Post, $"/students/{sid}/payments")
+        { Content = JsonContent.Create(new { amount = 100_000_001 }) };
+        req.Headers.Add("X-Branch-Id", b);
+        var r = await c.SendAsync(req);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, r.StatusCode);
     }
 
     [Fact]

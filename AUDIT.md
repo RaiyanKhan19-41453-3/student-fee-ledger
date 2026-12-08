@@ -67,6 +67,11 @@ UI:
 - The UI was functional but plain: a small design system and restyled screens were added with no behavior change (E2E still passes, no overflow at 390 px).
 - Student details lacked the course-wise fee/discount/payable table the brief requires: a shared component now renders it, and the payments table shows branch names.
 - `CORS_ORIGINS` was read by the backend but never forwarded by Compose: `.env.example` plus Compose interpolation added and verified with a custom origin.
+- A mobile was treated as one person and a later admission overwrote the name: each enrollment now stores its own name/mobile snapshot (migration), the master row is never updated, and the identity test asserts it.
+- The payment branch was only accepted as a header: a `branchId` body field is accepted too.
+- Amounts above 100 million returned 400 before the due check: the DTO upper bound was removed, so over-due payments return 422.
+- Paged queries had no tiebreaker: the id was added to every ordering.
+- `DECISIONS.md` was a changelog with duplicated numbering, stale counts and session-log headings: rewritten as a decisions document, with the correction history kept here.
 
 Tooling, docs and operations:
 - CI ran `dotnet test --no-restore` on an unrestored project: fixed.
@@ -93,7 +98,7 @@ codes, XSS attempts, narrow viewports, print media, and the first-run empty-data
   full-due shortcut, Enter submit, aria-live banners, loading and empty states.
 - Pagination on the student list, payment history, collection rows and program list.
 - Duplicate-admission warning and a returning-student hint.
-- Dashboard with today's collection per branch, and Alt+1..5 keyboard navigation.
+- A branch-scoped cashier dashboard, an all-branch admin dashboard, and Alt+1..6 keyboard navigation.
 - Bengali localization: deliberately not done (needs reviewed client terminology).
 - Horizontal scaling without an override file: the balancer owns the API port, and `--scale backend=3` was verified with even request distribution, no receipt gaps and single outbox dispatch.
 - Connection-pool exhaustion under 3 replicas returned 500s; the per-instance pool is now capped at 20, and the same 300-request burst returns all 200 with zero PostgreSQL refusals.
@@ -107,15 +112,15 @@ codes, XSS attempts, narrow viewports, print media, and the first-run empty-data
 - A real message broker and dead-letter queue: the transactional outbox is in place.
 - Payment gateway integration and settlement reconciliation: external provider decision.
 - HA PostgreSQL, read replicas, partitioning: scale and infrastructure.
-- Server-side pagination for very large datasets: client-side paging is in place.
 - Bengali localization and an accessibility pass: optional product work.
 - Rate limiting or a WAF: edge deployment.
 
 ## Verification snapshot
 
-- 43 backend tests (32 real-PostgreSQL integration plus 11 unit), green under three server timezones.
+- 45 backend tests (34 real-PostgreSQL integration plus 11 unit), green under three server timezones.
 - 24 frontend unit tests and 2 Playwright browser tests.
 - 47 live edge-probe checks on a fresh database.
 - Load test: 100 created, 900 rejected with 422, 0 errors, 0 receipt gaps, 0 duplicates.
 - Migrations verified up, down to zero, and up again.
-- Clean clone runs the full stack; GitHub Actions is green on every push.
+- Clean clone runs the full stack.
+- GitHub Actions: current main is green. Of 40 historical runs, 39 succeeded and 1 failed (`9cd5ee6`, Vitest collected the Playwright spec, fixed in `31b307d`).

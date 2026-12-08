@@ -109,6 +109,11 @@ namespace Ledger.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("numeric(5,2)");
 
+                    b.Property<string>("Mobile")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<string>("ProgramId")
                         .IsRequired()
                         .HasColumnType("text");
@@ -116,6 +121,11 @@ namespace Ledger.Migrations
                     b.Property<string>("StudentId")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<string>("StudentName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
 
                     b.Property<long>("TotalFee")
                         .HasColumnType("bigint");

@@ -76,6 +76,11 @@ public class Enrollment
 
     [Required] public string StudentId { get; set; } = string.Empty;
 
+    // Identity AS ADMITTED. Never updated: receipts and reports must reprint
+    // exactly what was recorded, and siblings may share a mobile.
+    [Required, MaxLength(150)] public string StudentName { get; set; } = string.Empty;
+    [Required, MaxLength(20)] public string Mobile { get; set; } = string.Empty;
+
     [Required] public string BranchId { get; set; } = string.Empty;   // enrollment branch
     [Required] public string ProgramId { get; set; } = string.Empty;
 

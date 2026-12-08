@@ -1,5 +1,15 @@
 # Student Fee & Due Ledger - README
 
+## Quick start
+
+```bash
+docker compose up --build
+```
+
+- Frontend: http://localhost:5173
+- Backend: http://localhost:8080
+- Optional: copy `.env.example` to `.env` first.
+
 A production-style **Student Fee & Due Ledger** for an IT training institute with multiple branches.
 Cashiers enroll students, collect fees, issue gap-free branch-coded receipts, reverse mistakes,
 and reconcile daily collections. Built with .NET 10, PostgreSQL, Redis and React 18 + TypeScript, with TanStack Query for server state.
@@ -21,13 +31,10 @@ What does **not** work:
 
 The Docker commands below were verified on Linux; they use the same Compose syntax on every OS.
 
-## Quick start
+## Configuration
 
-```bash
-docker compose up --build
-```
-
-Optional: copy `.env.example` to `.env` (git-ignored) to change ports, API URL, CORS origins or connection strings:
+Optional: copy `.env.example` to `.env` (git-ignored) to change ports, API URL, CORS origins or
+connection strings:
 
 - Linux / macOS: `cp .env.example .env`
 - Windows PowerShell: `Copy-Item .env.example .env`
@@ -37,13 +44,14 @@ If you change a port, update its pair: `BACKEND_PORT` with the port in `VITE_API
 `FRONTEND_PORT` with the origin(s) in `CORS_ORIGINS`. They mean different things: `VITE_API_URL`
 is what the browser calls, `CORS_ORIGINS` is where the browser loaded the page from.
 
-- Frontend: http://localhost:5173
-- Backend: http://localhost:8080 - health `/health`, OpenAPI `/openapi/v1.json`
-
 Stop with `docker compose down`; add `-v` to also erase the database and Redis data.
 
-`VITE_API_URL` is a **build-time** variable (Vite inlines it), so rebuild the frontend image to change the API URL. Database and Redis connections are environment variables: `DATABASE_URL` (key-value or `postgres://`
-URI) or `ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__ConnectionString`. Browser origins are an allowlist: localhost/127.0.0.1 by default, or set `CORS_ORIGINS` (comma separated) for a deployed frontend.
+`VITE_API_URL` is a **build-time** fallback (Vite inlines it) and can be overridden at runtime by
+`/config.js`; rebuild the frontend image to change the baked value. Database and Redis connections
+are environment variables: `DATABASE_URL` (key-value or `postgres://` URI) or
+`ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__ConnectionString`. Browser
+origins are an allowlist: localhost/127.0.0.1 by default, or set `CORS_ORIGINS` (comma separated)
+for a deployed frontend.
 
 **No login** - pick your branch from the dropdown at the top; payments are recorded under it.
 
@@ -59,6 +67,8 @@ URI) or `ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__Conne
 
 Keyboard shortcuts: `Alt+1` admission, `Alt+2` students, `Alt+3` collection, `Alt+4` branch dashboard, `Alt+5` admin setup, `Alt+6` admin dashboard. Long lists are paginated.
 
+The `studentId` in routes and API paths is an enrollment id: one admission, not one person.
+
 The admin area is a separate route (`/admin`), not a tab in the cashier dashboard. Its dashboard (`/admin/dashboard`) shows today's collected, reversed and net for every branch, which is management information rather than something a cashier needs; the cashier's own dashboard is branch-scoped. There is **no login** (per the brief), so it is unprotected here; a real deployment would put auth in front of it.
 
 ## API (the brief's exact contract, plus bonuses)
@@ -71,7 +81,7 @@ The admin area is a separate route (`/admin`), not a tab in the cashier dashboar
 6. `POST /students` - admission
 7. `GET /students` - all students with due (`?search=` by name or mobile)
 8. `GET /students/{studentId}` - one student's full account
-9. `POST /students/{studentId}/payments` - take money (`X-Branch-Id` header, optional `Idempotency-Key`)
+9. `POST /students/{studentId}/payments` - take money (branch via `X-Branch-Id` header or `branchId` body; optional `Idempotency-Key`)
 10. `POST /payments/{paymentId}/reversal` - reverse a payment
 11. `GET /branches/{branchId}/collections?date=YYYY-MM-DD` - daily collection
 
@@ -105,7 +115,7 @@ Still required before a real go-live: authentication/roles (the brief forbids a 
 
 ## Tests
 
-43 backend tests - 32 xUnit integration tests against a real PostgreSQL plus 11 unit cases
+45 backend tests - 34 xUnit integration tests against a real PostgreSQL plus 11 unit cases
 (mocked cache/logger with Moq, in-memory DbContext, connection-string parsing). Integration coverage: discount rounding, fee snapshot immutability,
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
@@ -225,7 +235,7 @@ backend/
   Models/       Student, Branch, Counter, TrainingProgram, Course, Enrollment, Payment, Reversal, OutboxEvent
   Dtos/         request/response records
   Middleware/   exception handling, request logging
-  tests/        32 integration + 11 unit cases
+  tests/        34 integration + 11 unit cases
 frontend/
   src/
     lib/          typed api client, domain types, Dhaka time, money/discount, program draft (+ unit tests)

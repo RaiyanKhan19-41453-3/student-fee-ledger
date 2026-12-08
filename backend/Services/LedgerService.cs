@@ -62,7 +62,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         // count reversed payments, since reversal state lives in the Reversal table.
 
         return new EnrollmentResponse(
-            e.Id, e.Student?.Name ?? "", e.Student?.Mobile ?? "", e.BranchId, e.Branch?.Name ?? "",
+            e.Id, e.StudentName, e.Mobile, e.BranchId, e.Branch?.Name ?? "",
             e.ProgramId, e.TrainingProgram?.Name ?? "", e.DiscountPercent,
             e.TotalFee, e.DiscountAmount, e.TotalPayable, paid,
             e.TotalPayable - paid, e.CreatedAt,
@@ -148,7 +148,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         }
 
         var total = await db.Programs.CountAsync();
-        var items = await Project(db.Programs.AsNoTracking().OrderBy(p => p.Name)
+        var items = await Project(db.Programs.AsNoTracking().OrderBy(p => p.Name).ThenBy(p => p.Id)
             .Skip((page.Value - 1) * pageSize.Value).Take(pageSize.Value)).ToListAsync();
         return (items, total);
     }
@@ -197,16 +197,13 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
                 student = new Student { Id = NewId("st_"), Name = studentName, Mobile = mobile };
                 db.Students.Add(student);
             }
-            else if (student.Name != studentName)
-            {
-                student.Name = studentName;   // most recent admission corrects the spelling
-            }
 
             var totalFee = chosen.Sum(c => (decimal)c.FeeAmount);
             var discount = RoundHalfUp(totalFee * req.DiscountPercent / 100m);
             e = new Enrollment
             {
                 Id = NewId("en_"), StudentId = student.Id, Student = student,
+                StudentName = studentName, Mobile = mobile,
                 BranchId = req.BranchId, ProgramId = req.ProgramId,
                 DiscountPercent = req.DiscountPercent,
                 TotalFee = (long)totalFee, DiscountAmount = discount,
@@ -237,18 +234,18 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     public async Task<(List<StudentSummaryResponse> Items, int Total)> GetStudentsAsync(
         string? search, int? page = null, int? pageSize = null)
     {
-        var q = db.Enrollments.AsNoTracking().Include(e => e.Student).Include(e => e.TrainingProgram).AsQueryable();
+        var q = db.Enrollments.AsNoTracking().Include(e => e.TrainingProgram).AsQueryable();
         if (!string.IsNullOrWhiteSpace(search))
         {
             // lower + strpos, not ILIKE: EF renders ILIKE with ESCAPE '', so a
             // literal % or _ in a name/number could never be searched.
             var term = search.Trim().ToLowerInvariant();
-            q = q.Where(e => e.Student.Name.ToLower().Contains(term)
-                          || e.Student.Mobile.ToLower().Contains(term));
+            q = q.Where(e => e.StudentName.ToLower().Contains(term)
+                          || e.Mobile.ToLower().Contains(term));
         }
 
         var total = await q.CountAsync();
-        q = q.OrderByDescending(e => e.CreatedAt);
+        q = q.OrderByDescending(e => e.CreatedAt).ThenBy(e => e.Id);
         if (page is not null && pageSize is not null)
             q = q.Skip((page.Value - 1) * pageSize.Value).Take(pageSize.Value);
 
@@ -264,7 +261,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         var items = rows.Select(e =>
         {
             var paid = paidMap.GetValueOrDefault(e.Id);
-            return new StudentSummaryResponse(e.Id, e.Student?.Name ?? "", e.Student?.Mobile ?? "",
+            return new StudentSummaryResponse(e.Id, e.StudentName, e.Mobile,
                 e.TrainingProgram?.Name ?? "", e.TotalPayable, paid, e.TotalPayable - paid);
         }).ToList();
         return (items, total);
@@ -273,7 +270,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     public async Task<(StudentDetailResponse Detail, int PaymentsTotal)> GetStudentAsync(
         string studentId, int? paymentsPage = null, int? paymentsPageSize = null)
     {
-        var e = await db.Enrollments.AsNoTracking().Include(x => x.Student).Include(x => x.Branch)
+        var e = await db.Enrollments.AsNoTracking().Include(x => x.Branch)
             .Include(x => x.TrainingProgram).Include(x => x.Courses)
             .FirstOrDefaultAsync(x => x.Id == studentId)
             ?? throw new NotFoundException("Student not found.");
@@ -285,7 +282,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             .Where(p => !db.Reversals.Any(r => r.PaymentId == p.Id))
             .SumAsync(p => p.Amount);
 
-        IQueryable<Payment> pageQ = paymentsQ.OrderByDescending(p => p.ReceivedAt);   // newest first
+        IQueryable<Payment> pageQ = paymentsQ.OrderByDescending(p => p.ReceivedAt).ThenBy(p => p.Id);   // newest first
         if (paymentsPage is not null && paymentsPageSize is not null)
             pageQ = pageQ.Skip((paymentsPage.Value - 1) * paymentsPageSize.Value).Take(paymentsPageSize.Value);
         var payments = await pageQ.ToListAsync();
@@ -412,13 +409,13 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
     {
         var p = await db.Payments.AsNoTracking()
             .Include(x => x.Branch)
-            .Include(x => x.Enrollment).ThenInclude(e => e.Student)
+            .Include(x => x.Enrollment)
             .Include(x => x.Enrollment).ThenInclude(e => e.TrainingProgram)
             .FirstOrDefaultAsync(x => x.ReceiptNo == receiptNo)
             ?? throw new NotFoundException("Receipt not found.");
         var rev = await db.Reversals.AsNoTracking().FirstOrDefaultAsync(r => r.PaymentId == p.Id);
         return new ReceiptResponse(p.Id, p.EnrollmentId, p.ReceiptNo,
-            p.Enrollment.Student.Name, p.Enrollment.Student.Mobile, p.Enrollment.TrainingProgram.Name,
+            p.Enrollment.StudentName, p.Enrollment.Mobile, p.Enrollment.TrainingProgram.Name,
             p.Branch.Name, p.Branch.Code, p.Amount, p.ReceivedAt,
             rev is not null, rev?.Reason, rev?.ReversedAt);
     }
@@ -482,8 +479,8 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         var collected = await payFilter.SumAsync(p => p.Amount);
         var paymentTotal = await payFilter.CountAsync();
         IQueryable<Payment> payPage = payFilter
-            .Include(p => p.Enrollment).ThenInclude(x => x.Student)
-            .OrderBy(p => p.ReceivedAt);
+            .Include(p => p.Enrollment)
+            .OrderBy(p => p.ReceivedAt).ThenBy(p => p.Id);
         if (paymentsPage is not null && paymentsPageSize is not null)
             payPage = payPage.Skip((paymentsPage.Value - 1) * paymentsPageSize.Value).Take(paymentsPageSize.Value);
         var payments = await payPage.ToListAsync();
@@ -494,8 +491,8 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         var reversed = await revFilter.SumAsync(r => r.Payment.Amount);
         var reversalTotal = await revFilter.CountAsync();
         IQueryable<Reversal> revPage = revFilter
-            .Include(r => r.Payment).ThenInclude(p => p.Enrollment).ThenInclude(x => x.Student)
-            .OrderBy(r => r.ReversedAt);
+            .Include(r => r.Payment).ThenInclude(p => p.Enrollment)
+            .OrderBy(r => r.ReversedAt).ThenBy(r => r.Id);
         if (reversalsPage is not null && reversalsPageSize is not null)
             revPage = revPage.Skip((reversalsPage.Value - 1) * reversalsPageSize.Value).Take(reversalsPageSize.Value);
         var reversals = await revPage.ToListAsync();
@@ -504,9 +501,9 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             branchId, date, "Asia/Dhaka (UTC+6)",
             collected, reversed, collected - reversed,
             payments.Select(p => new CollectionPaymentRow(p.ReceiptNo,
-                p.Enrollment?.Student?.Name ?? "", p.Amount, p.ReceivedAt)).ToList(),
+                p.Enrollment?.StudentName ?? "", p.Amount, p.ReceivedAt)).ToList(),
             reversals.Select(r => new CollectionReversalRow(r.Payment.ReceiptNo,
-                r.Payment.Enrollment?.Student?.Name ?? "", r.Payment.Amount, r.ReversedAt, r.Reason)).ToList(),
+                r.Payment.Enrollment?.StudentName ?? "", r.Payment.Amount, r.ReversedAt, r.Reason)).ToList(),
             paymentTotal, reversalTotal);
     }
 

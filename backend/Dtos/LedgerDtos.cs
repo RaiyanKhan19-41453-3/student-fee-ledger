@@ -47,8 +47,11 @@ public record PaymentResponse(
     DateTime ReceivedAt, string ReceiptNo, bool IsReversed);
 
 public record CreatePaymentRequest(
-    [Range(1, 100000000)] long Amount,
-    DateTime? ReceivedAt = null);   // optional; must not be future
+    // No practical upper bound: anything above the due must reach the due
+    // check and return 422, not a validation 400.
+    [Range(typeof(long), "1", "9223372036854775807")] long Amount,
+    DateTime? ReceivedAt = null,   // optional; must not be future
+    string? BranchId = null);      // alternative to the X-Branch-Id header
 
 public record CreateReversalRequest([Required, StringLength(300, MinimumLength = 2)] string Reason);
 

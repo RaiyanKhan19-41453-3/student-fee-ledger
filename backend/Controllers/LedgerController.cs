@@ -77,9 +77,11 @@ public sealed class LedgerController(ILedgerService svc) : ControllerBase
     [HttpPost("/students/{studentId}/payments")]
     public async Task<IActionResult> Pay(string studentId, [FromBody] CreatePaymentRequest req)
     {
+        // The brief does not fix how the branch is sent: accept the header or the body.
         var branchId = Request.Headers["X-Branch-Id"].FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(branchId)) branchId = req.BranchId;
         if (string.IsNullOrWhiteSpace(branchId))
-            return BadRequest(new { error = "MISSING_BRANCH", message = "X-Branch-Id header is required." });
+            return BadRequest(new { error = "MISSING_BRANCH", message = "Send the branch in the X-Branch-Id header or the branchId body field." });
         var idempotencyKey = Request.Headers["Idempotency-Key"].FirstOrDefault();
         var result = await svc.PayAsync(studentId, branchId.Trim(), req, idempotencyKey);
         // A replay of the same key returns the original payment with 200.
