@@ -54,7 +54,9 @@ public static class LedgerHelpers
     {
         db.Outbox.Add(new OutboxEvent
         {
-            Id = NewId("o_"), Type = type, CorrelationId = correlationId,
+            Id = NewId("o_"),
+            Type = type,
+            CorrelationId = correlationId,
             Payload = System.Text.Json.JsonSerializer.Serialize(payload)
         });
         return Task.CompletedTask;

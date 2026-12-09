@@ -98,7 +98,10 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         {
             studentName = "Student " + Guid.NewGuid().ToString("N")[..8],
             mobile = "017" + Random.Shared.Next(10000000, 99999999),
-            branchId, programId, courseIds, discountPercent = discount
+            branchId,
+            programId,
+            courseIds,
+            discountPercent = discount
         });
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         return (await r.Content.ReadFromJsonAsync<EnrollResp>())!.Id;
@@ -199,7 +202,8 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         var sid = await NewStudentAsync(c, b, p, [c1]); // payable 1000
 
         var clients = Enumerable.Range(0, 40).Select(_ => Client()).ToArray();
-        var tasks = clients.Select(x => {
+        var tasks = clients.Select(x =>
+        {
             var req = new HttpRequestMessage(HttpMethod.Post, $"/students/{sid}/payments")
             { Content = JsonContent.Create(new { amount = 100 }) };
             req.Headers.Add("X-Branch-Id", b);
@@ -296,8 +300,12 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         var mobile = "018" + Random.Shared.Next(10000000, 99999999);
         var created = await c.PostAsJsonAsync("/students", new
         {
-            studentName = "MixedCase Seeker", mobile, branchId = b, programId = p,
-            courseIds = new[] { c1 }, discountPercent = 0
+            studentName = "MixedCase Seeker",
+            mobile,
+            branchId = b,
+            programId = p,
+            courseIds = new[] { c1 },
+            discountPercent = 0
         });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
 
@@ -444,8 +452,12 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         {
             var r = await c.PostAsJsonAsync("/students", new
             {
-                studentName = name, mobile, branchId = b, programId = p,
-                courseIds = new[] { c1 }, discountPercent = 0
+                studentName = name,
+                mobile,
+                branchId = b,
+                programId = p,
+                courseIds = new[] { c1 },
+                discountPercent = 0
             });
             Assert.Equal(HttpStatusCode.Created, r.StatusCode);
             return (await r.Content.ReadFromJsonAsync<EnrollResp>())!;
@@ -484,8 +496,12 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         {
             var r = await c.PostAsJsonAsync("/students", new
             {
-                studentName = $"Paged {i}", mobile = $"018{DateTime.UtcNow.Ticks % 10000000}{i}",
-                branchId = b, programId = p, courseIds = new[] { c1 }, discountPercent = 0
+                studentName = $"Paged {i}",
+                mobile = $"018{DateTime.UtcNow.Ticks % 10000000}{i}",
+                branchId = b,
+                programId = p,
+                courseIds = new[] { c1 },
+                discountPercent = 0
             });
             Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         }
@@ -573,8 +589,12 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         var results = await Task.WhenAll(clients.Select((x, i) =>
             x.PostAsJsonAsync("/students", new
             {
-                studentName = "Racer " + i, mobile, branchId = b, programId = p,
-                courseIds = new[] { c1 }, discountPercent = 0
+                studentName = "Racer " + i,
+                mobile,
+                branchId = b,
+                programId = p,
+                courseIds = new[] { c1 },
+                discountPercent = 0
             })));
 
         Assert.All(results, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
@@ -650,8 +670,12 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
 
         var r = await c.PostAsJsonAsync("/students", new
         {
-            studentName = "Branch Name Check", mobile = "017" + Random.Shared.Next(10000000, 99999999),
-            branchId = b, programId = p, courseIds = new[] { c1 }, discountPercent = 0
+            studentName = "Branch Name Check",
+            mobile = "017" + Random.Shared.Next(10000000, 99999999),
+            branchId = b,
+            programId = p,
+            courseIds = new[] { c1 },
+            discountPercent = 0
         });
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         Assert.Equal("Named Branch", (await r.Content.ReadFromJsonAsync<EnrollResp>())!.BranchName);
@@ -668,8 +692,12 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         var clients = Enumerable.Range(0, 6).Select(_ => Client()).ToArray();
         var results = await Task.WhenAll(clients.Select(x => x.PostAsJsonAsync("/students", new
         {
-            studentName = "Same Mobile", mobile,
-            branchId = b, programId = p, courseIds = new[] { c1 }, discountPercent = 0
+            studentName = "Same Mobile",
+            mobile,
+            branchId = b,
+            programId = p,
+            courseIds = new[] { c1 },
+            discountPercent = 0
         })));
 
         Assert.All(results, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
@@ -703,9 +731,12 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         // One-character name and a short mobile: the brief sets no minimum lengths.
         var r = await c.PostAsJsonAsync("/students", new
         {
-            studentName = "A", mobile = "123",
-            branchId = b, programId = prog.Id,
-            courseIds = prog.Courses.Select(x => x.Id).ToArray(), discountPercent = 0
+            studentName = "A",
+            mobile = "123",
+            branchId = b,
+            programId = prog.Id,
+            courseIds = prog.Courses.Select(x => x.Id).ToArray(),
+            discountPercent = 0
         });
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         var enrolled = (await r.Content.ReadFromJsonAsync<EnrollResp>())!;
@@ -796,8 +827,12 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         {
             var r = await c.PostAsJsonAsync("/students", new
             {
-                studentName = name, mobile = "017" + Random.Shared.Next(10000000, 99999999),
-                branchId = b, programId = p, courseIds = new[] { c1 }, discountPercent = 0
+                studentName = name,
+                mobile = "017" + Random.Shared.Next(10000000, 99999999),
+                branchId = b,
+                programId = p,
+                courseIds = new[] { c1 },
+                discountPercent = 0
             });
             Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         }
@@ -1005,8 +1040,12 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         {
             var r = await c.PostAsJsonAsync("/students", new
             {
-                studentName = name, mobile, branchId = b, programId = p,
-                courseIds = new[] { c1 }, discountPercent = 0
+                studentName = name,
+                mobile,
+                branchId = b,
+                programId = p,
+                courseIds = new[] { c1 },
+                discountPercent = 0
             });
             Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         }
@@ -1258,8 +1297,10 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         await using var ch = await conn.CreateChannelAsync();
         var props = new BasicProperties
         {
-            MessageId = eventId, Type = "PaymentReceived",
-            ContentType = "application/json", DeliveryMode = DeliveryModes.Persistent,
+            MessageId = eventId,
+            Type = "PaymentReceived",
+            ContentType = "application/json",
+            DeliveryMode = DeliveryModes.Persistent,
         };
         await ch.BasicPublishAsync("ledger.events", "payment.recorded", mandatory: true, props, Encoding.UTF8.GetBytes(payload));
         await Task.Delay(2000);
@@ -1278,8 +1319,10 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         await using var ch = await conn.CreateChannelAsync();
         var props = new BasicProperties
         {
-            MessageId = id, Type = "PaymentReceived",
-            ContentType = "application/json", DeliveryMode = DeliveryModes.Persistent,
+            MessageId = id,
+            Type = "PaymentReceived",
+            ContentType = "application/json",
+            DeliveryMode = DeliveryModes.Persistent,
         };
         await ch.BasicPublishAsync("ledger.events", "payment.recorded", mandatory: true, props, Encoding.UTF8.GetBytes("not json"));
 
@@ -1302,7 +1345,9 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         var old = new OutboxEvent
         {
             Id = "o_hangfire_" + Guid.NewGuid().ToString("N")[..8],
-            Type = "Test", Payload = "{}", Published = true,
+            Type = "Test",
+            Payload = "{}",
+            Published = true,
             CreatedAt = DateTime.UtcNow.AddDays(-8),
         };
         db.Outbox.Add(old);
@@ -1376,7 +1421,8 @@ public class LedgerFixture
         var userInfo = uri.UserInfo.Split(':');
         var b = new Npgsql.NpgsqlConnectionStringBuilder
         {
-            Host = uri.Host, Port = uri.IsDefaultPort ? 5432 : uri.Port,
+            Host = uri.Host,
+            Port = uri.IsDefaultPort ? 5432 : uri.Port,
             Database = uri.AbsolutePath.TrimStart('/'),
             Username = Uri.UnescapeDataString(userInfo[0]),
             Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : "",

@@ -52,17 +52,25 @@ public sealed class EnrollmentService(LedgerDbContext db, IHubContext<LedgerHub>
             var discount = RoundHalfUp(totalFee * req.DiscountPercent / 100m);
             e = new Enrollment
             {
-                Id = NewId("en_"), StudentId = student.Id, Student = student,
-                StudentName = studentName, Mobile = mobile,
-                BranchId = req.BranchId, ProgramId = req.ProgramId,
+                Id = NewId("en_"),
+                StudentId = student.Id,
+                Student = student,
+                StudentName = studentName,
+                Mobile = mobile,
+                BranchId = req.BranchId,
+                ProgramId = req.ProgramId,
                 DiscountPercent = req.DiscountPercent,
-                TotalFee = (long)totalFee, DiscountAmount = discount,
+                TotalFee = (long)totalFee,
+                DiscountAmount = discount,
                 TotalPayable = (long)totalFee - discount
             };
             foreach (var c in chosen)
                 e.Courses.Add(new EnrollmentCourse
                 {
-                    Id = NewId("ec_"), CourseId = c.Id, CourseName = c.Name, FeeAmount = c.FeeAmount
+                    Id = NewId("ec_"),
+                    CourseId = c.Id,
+                    CourseName = c.Name,
+                    FeeAmount = c.FeeAmount
                 });
             db.Enrollments.Add(e);
             await db.OutboxAsync("EnrollmentCreated", new { enrollmentId = e.Id, studentName, totalPayable = e.TotalPayable }, e.Id);

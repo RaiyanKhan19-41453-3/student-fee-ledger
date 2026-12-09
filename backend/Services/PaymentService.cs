@@ -83,8 +83,12 @@ public sealed class PaymentService(LedgerDbContext db, IHubContext<LedgerHub> hu
 
             var payment = new Payment
             {
-                Id = NewId("pa_"), EnrollmentId = studentId, BranchId = branchId,
-                Amount = req.Amount, ReceivedAt = receivedAt, IdempotencyKey = idempotencyKey,
+                Id = NewId("pa_"),
+                EnrollmentId = studentId,
+                BranchId = branchId,
+                Amount = req.Amount,
+                ReceivedAt = receivedAt,
+                IdempotencyKey = idempotencyKey,
                 ReceiptNo = branch.Code + counter.LastNumber.ToString("D8")
             };
             db.Payments.Add(payment);
@@ -173,15 +177,25 @@ public sealed class PaymentService(LedgerDbContext db, IHubContext<LedgerHub> hu
 
             var r = new Reversal
             {
-                Id = NewId("rv_"), PaymentId = paymentId,
-                Reason = reason, ReversedAt = DateTime.UtcNow
+                Id = NewId("rv_"),
+                PaymentId = paymentId,
+                Reason = reason,
+                ReversedAt = DateTime.UtcNow
             };
             db.Reversals.Add(r);
             // The Payment row is NEVER touched - not even a flag. Its reversal
             // status is derived from this Reversal row everywhere it is read.
             await db.OutboxAsync("PaymentReversed",
-                new { reversalId = r.Id, paymentId, studentId = payment.EnrollmentId, branchId = payment.BranchId,
-                      amount = payment.Amount, receiptNo = payment.ReceiptNo, reversedAt = r.ReversedAt }, r.Id);
+                new
+                {
+                    reversalId = r.Id,
+                    paymentId,
+                    studentId = payment.EnrollmentId,
+                    branchId = payment.BranchId,
+                    amount = payment.Amount,
+                    receiptNo = payment.ReceiptNo,
+                    reversedAt = r.ReversedAt
+                }, r.Id);
 
             await db.SaveChangesAsync();
             await tx.CommitAsync();
