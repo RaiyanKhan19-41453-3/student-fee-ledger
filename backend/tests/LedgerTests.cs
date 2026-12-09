@@ -10,7 +10,9 @@ using Ledger.Dtos;
 using Ledger.Models;
 using Ledger.Services;
 using Hangfire;
+using Ledger.Hubs;
 using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -655,6 +657,30 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
     }
 
     [Fact]
+    public async Task ConcurrentAdmissionsWithSameMobile_EachCreatesAnEnrollment()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var mobile = "017" + Random.Shared.Next(10000000, 99999999);
+
+        var clients = Enumerable.Range(0, 6).Select(_ => Client()).ToArray();
+        var results = await Task.WhenAll(clients.Select(x => x.PostAsJsonAsync("/students", new
+        {
+            studentName = "Same Mobile", mobile,
+            branchId = b, programId = p, courseIds = new[] { c1 }, discountPercent = 0
+        })));
+
+        Assert.All(results, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
+        var ids = new List<string>();
+        foreach (var r in results) ids.Add((await r.Content.ReadFromJsonAsync<EnrollResp>())!.Id);
+        Assert.Equal(6, ids.Distinct().Count());
+
+        var list = await c.GetFromJsonAsync<List<StudentSummary>>($"/students?search={mobile}");
+        Assert.Equal(6, list!.Count);
+    }
+
+    [Fact]
     public async Task BriefSilentShortInputsAndExtremeCourseFees_AreAccepted()
     {
         using var c = Client();
@@ -1067,7 +1093,13 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         var options = new DbContextOptionsBuilder<LedgerDbContext>()
             .UseNpgsql(_connectionString).AddInterceptors(pause).Options;
         var db = new LedgerDbContext(options);
-        return (new LedgerService(db, new Mock<ICacheService>().Object, NullLogger<LedgerService>.Instance), db, pause);
+        var hub = new Mock<IHubContext<LedgerHub>>().Object;
+        var service = new LedgerService(
+            new SetupService(db, new Mock<ICacheService>().Object),
+            new EnrollmentService(db, hub, NullLogger<EnrollmentService>.Instance),
+            new PaymentService(db, hub, NullLogger<PaymentService>.Instance),
+            new ReportService(db));
+        return (service, db, pause);
     }
 
     [Fact]

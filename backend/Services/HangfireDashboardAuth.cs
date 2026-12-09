@@ -3,8 +3,9 @@ using Hangfire.Dashboard;
 namespace Ledger.Services;
 
 /// <summary>
-/// Dashboard access: a configured token (query or header) is required when set,
-/// otherwise only loopback requests are allowed. Never public by default.
+/// Dashboard access: a configured token is required (header only - query strings
+/// end up in access logs) when set, otherwise only loopback requests are allowed.
+/// Never public by default.
 /// </summary>
 public sealed class HangfireDashboardAuth(IConfiguration config) : IDashboardAuthorizationFilter
 {
@@ -14,8 +15,7 @@ public sealed class HangfireDashboardAuth(IConfiguration config) : IDashboardAut
         var token = config["Hangfire:DashboardToken"]
                     ?? Environment.GetEnvironmentVariable("HANGFIRE_DASHBOARD_TOKEN");
         if (!string.IsNullOrWhiteSpace(token))
-            return http.Request.Query["token"] == token
-                   || http.Request.Headers["X-Hangfire-Token"] == token;
+            return http.Request.Headers["X-Hangfire-Token"] == token;
         return http.Connection.RemoteIpAddress is null
                || System.Net.IPAddress.IsLoopback(http.Connection.RemoteIpAddress);
     }

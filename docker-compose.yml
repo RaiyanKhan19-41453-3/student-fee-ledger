@@ -47,6 +47,7 @@ services:
       ConnectionStrings__DefaultConnection: ${DATABASE_URL:-Host=db;Port=5432;Database=ledger;Username=postgres;Password=postgres;Command Timeout=90;Maximum Pool Size=20}
       Redis__ConnectionString: ${REDIS_URL:-redis:6379}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost;127.0.0.1;backend;lb}
       RABBITMQ_URL: ${RABBITMQ_URL:-amqp://ledger:ledger@rabbitmq:5672/}
       HANGFIRE_DASHBOARD_TOKEN: ${HANGFIRE_DASHBOARD_TOKEN:-}
       ASPNETCORE_ENVIRONMENT: Production

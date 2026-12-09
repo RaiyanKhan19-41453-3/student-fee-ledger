@@ -1,7 +1,9 @@
 using Ledger.Data;
 using Ledger.Dtos;
+using Ledger.Hubs;
 using Ledger.Models;
 using Ledger.Services;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -73,7 +75,12 @@ public class MoneyUnitTests
         db.ChangeTracker.Clear();
 
         cache = new Mock<ICacheService>();
-        return new LedgerService(db, cache.Object, new Mock<ILogger<LedgerService>>().Object);
+        var hub = new Mock<IHubContext<LedgerHub>>();
+        return new LedgerService(
+            new SetupService(db, cache.Object),
+            new EnrollmentService(db, hub.Object, new Mock<ILogger<EnrollmentService>>().Object),
+            new PaymentService(db, hub.Object, new Mock<ILogger<PaymentService>>().Object),
+            new ReportService(db));
     }
 
     [Theory]
@@ -108,6 +115,64 @@ public class MoneyUnitTests
         await Assert.ThrowsAsync<ValidationException>(() => svc.EnrollAsync(
             new CreateEnrollmentRequest("Test Student", "01712345678", "b1", "pr1", ["co1"], discount)));
         Assert.Empty(db.Enrollments);
+        db.Dispose();
+    }
+}
+
+/// <summary>
+/// Notification dispatch: a successful send marks the row Sent; a failing
+/// provider increments attempts per row, stays Queued, and turns Failed only
+/// after 5 attempts - one bad message never blocks the batch.
+/// </summary>
+public class NotificationDispatchUnitTests
+{
+    static (MaintenanceJobs Jobs, LedgerDbContext Db, Notification N) Setup(Mock<INotificationSender> sender)
+    {
+        var db = new LedgerDbContext(new DbContextOptionsBuilder<LedgerDbContext>()
+            .UseInMemoryDatabase("notify-" + Guid.NewGuid().ToString("N")).Options);
+        var n = new Notification { Id = "nt1", EventId = "ev1", Mobile = "01712345678", Message = "Paid" };
+        db.Notifications.Add(n);
+        db.SaveChanges();
+        db.ChangeTracker.Clear();
+        var jobs = new MaintenanceJobs(db, sender.Object, new Mock<ILogger<MaintenanceJobs>>().Object);
+        return (jobs, db, n);
+    }
+
+    [Fact]
+    public async Task SuccessfulSendMarksNotificationSent()
+    {
+        var sender = new Mock<INotificationSender>();
+        sender.Setup(s => s.SendAsync(It.IsAny<Notification>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var (jobs, db, _) = Setup(sender);
+
+        await jobs.DispatchNotifications();
+
+        var n = await db.Notifications.SingleAsync();
+        Assert.Equal("Sent", n.Status);
+        Assert.NotNull(n.SentAt);
+        Assert.Equal(0, n.Attempts);
+        db.Dispose();
+    }
+
+    [Fact]
+    public async Task FailingSendRetriesThenMarksFailedAfterFiveAttempts()
+    {
+        var sender = new Mock<INotificationSender>();
+        sender.Setup(s => s.SendAsync(It.IsAny<Notification>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("provider down"));
+        var (jobs, db, _) = Setup(sender);
+
+        await jobs.DispatchNotifications();
+        var n = await db.Notifications.SingleAsync();
+        Assert.Equal("Queued", n.Status);
+        Assert.Equal(1, n.Attempts);
+        Assert.Contains("provider down", n.LastError);
+
+        for (var i = 0; i < 4; i++) await jobs.DispatchNotifications();
+        n = await db.Notifications.SingleAsync();
+        Assert.Equal("Failed", n.Status);
+        Assert.Equal(5, n.Attempts);
         db.Dispose();
     }
 }

@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.Text;
 using Ledger.Data;
+using Ledger.Models;
 using Microsoft.EntityFrameworkCore;
+using static Ledger.Services.LedgerHelpers;
 using RabbitMQ.Client;
 
 namespace Ledger.Services.Messaging;
@@ -41,9 +43,15 @@ public sealed class OutboxPublisher(IServiceScopeFactory scopes, RabbitConnectio
         var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
+        var outboxTable = QuotedTable<OutboxEvent>(db);
+        // EF1003 suppressed deliberately: the only interpolated value is the
+        // EF-metadata table identifier (never user input); identifiers cannot
+        // be bound as parameters, and the rest of the SQL is constant.
+#pragma warning disable EF1003
         var pending = await db.Outbox.FromSqlRaw(
-            "SELECT * FROM \"Outbox\" WHERE \"Published\" = false AND \"Attempts\" < 5 " +
+            $"SELECT * FROM {outboxTable} WHERE \"Published\" = false AND \"Attempts\" < 5 " +
             "ORDER BY \"CreatedAt\" FOR UPDATE SKIP LOCKED LIMIT 20").ToListAsync(ct);
+#pragma warning restore EF1003
         if (pending.Count == 0)
         {
             await tx.CommitAsync(ct);

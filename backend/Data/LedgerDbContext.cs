@@ -114,6 +114,7 @@ public class LedgerDbContext(DbContextOptions<LedgerDbContext> options) : DbCont
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.EventId).IsUnique();
             e.HasIndex(x => x.Status);
+            e.Property(x => x.LastError).HasMaxLength(500);
         });
     }
 }

@@ -160,7 +160,10 @@ public class Notification
     public string EventId { get; set; } = string.Empty;
     public string Mobile { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
-    public string Status { get; set; } = "Queued";
+    public string Status { get; set; } = "Queued";   // Queued -> Sent | Failed (after max attempts)
+    public int Attempts { get; set; }
+    public string? LastError { get; set; }
+    public DateTime? SentAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 

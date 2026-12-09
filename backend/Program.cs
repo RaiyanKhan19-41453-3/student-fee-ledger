@@ -15,6 +15,11 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://*:8080");
 
+// Host-header allowlist instead of "*": ALLOWED_HOSTS env wins, then appsettings.
+var allowedHosts = Environment.GetEnvironmentVariable("ALLOWED_HOSTS")
+                   ?? builder.Configuration["AllowedHosts"] ?? "localhost;127.0.0.1";
+builder.WebHost.UseSetting("AllowedHosts", allowedHosts);
+
 // Structured JSON logs outside development (correlation id comes from the middleware).
 builder.Logging.ClearProviders();
 if (builder.Environment.IsDevelopment()) builder.Logging.AddConsole();
@@ -41,6 +46,11 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
 // Singleton: ConnectionMultiplexer is thread-safe and must NOT be reconnected
 // on every request scope.
 builder.Services.AddSingleton<ICacheService, CacheService>();
+builder.Services.AddSingleton<INotificationSender, LogNotificationSender>();
+builder.Services.AddScoped<ISetupService, SetupService>();
+builder.Services.AddScoped<IEnrollmentService, EnrollmentService>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
+builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddScoped<ILedgerService, LedgerService>();
 builder.Services.AddSingleton<RabbitConnection>();
 builder.Services.AddHostedService<RabbitTopology>();
@@ -134,6 +144,7 @@ try
     var recurring = hangfireScope.ServiceProvider.GetRequiredService<IRecurringJobManager>();
     recurring.AddOrUpdate<MaintenanceJobs>("outbox-retention", j => j.PurgeOutbox(), Cron.Hourly);
     recurring.AddOrUpdate<MaintenanceJobs>("receipt-integrity", j => j.CheckReceiptIntegrity(), "*/15 * * * *");
+    recurring.AddOrUpdate<MaintenanceJobs>("notification-dispatch", j => j.DispatchNotifications(), Cron.Minutely);
     recurring.AddOrUpdate<MaintenanceJobs>("notification-retention", j => j.PurgeNotifications(), Cron.Daily);
 }
 catch (Exception ex) { app.Logger.LogWarning(ex, "Could not register recurring jobs"); }
