@@ -30,8 +30,11 @@ public sealed class CacheService : ICacheService
         _logger = logger;
         try
         {
-            var url = config["Redis:ConnectionString"]
-                      ?? Environment.GetEnvironmentVariable("REDIS_URL")
+            // REDIS_URL (env) beats the appsettings default (same precedence as the
+            // database resolver); Redis__ConnectionString still arrives via config
+            // when REDIS_URL is unset, e.g. in the app compose stack.
+            var url = Environment.GetEnvironmentVariable("REDIS_URL")
+                      ?? config["Redis:ConnectionString"]
                       ?? "localhost:6379";
             var options = ConfigurationOptions.Parse(url);
             // Do not die (or stay dead) when Redis is briefly unavailable:

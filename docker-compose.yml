@@ -55,10 +55,13 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
     expose:
       - "8080"
+    # PostgreSQL is mandatory (wait for health). Redis and RabbitMQ are not:
+    # the backend starts without them and recovers automatically (cache
+    # degrades to PostgreSQL, outbox publishing pauses until the broker returns).
     depends_on:
       db: { condition: service_healthy }
-      redis: { condition: service_healthy }
-      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_started }
+      rabbitmq: { condition: service_started }
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/8080' || exit 1"]
       interval: 5s

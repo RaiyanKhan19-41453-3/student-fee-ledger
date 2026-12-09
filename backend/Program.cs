@@ -91,18 +91,36 @@ builder.Services.Configure<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>(o =>
 // Real-time notifications. The Redis backplane is what lets several API
 // instances deliver to each other's connected clients.
 var signalR = builder.Services.AddSignalR();
-var backplaneConfig = builder.Configuration["Redis:ConnectionString"]
-                      ?? Environment.GetEnvironmentVariable("REDIS_URL");
+// REDIS_URL (env) beats the appsettings default, matching ConnectionStringResolver's
+// env-first precedence for the database. (Configuration["Redis:ConnectionString"]
+// alone would always return the appsettings localhost value when REDIS_URL is set.)
+var backplaneConfig = Environment.GetEnvironmentVariable("REDIS_URL")
+                      ?? builder.Configuration["Redis:ConnectionString"];
+string? backplaneError = null;
 if (!string.IsNullOrWhiteSpace(backplaneConfig))
 {
-    // Add the backplane only if Redis is reachable now; a Redis outage must
-    // not stop the API from starting (it degrades to single-instance SignalR).
-    var probeOptions = ConfigurationOptions.Parse(backplaneConfig);
-    probeOptions.AbortOnConnectFail = false;
-    probeOptions.ConnectTimeout = 500;
-    using var probe = await ConnectionMultiplexer.ConnectAsync(probeOptions);
-    if (probe.IsConnected)
-        signalR.AddStackExchangeRedis(backplaneConfig, o => o.Configuration.ChannelPrefix = RedisChannel.Literal("ledger"));
+    // Resilient scale-out: register the backplane whenever Redis is configured,
+    // with AbortOnConnectFail=false. The multiplexer then connects in the
+    // background and reconnects automatically after an outage - no one-time
+    // startup probe whose negative result would silently pin this instance to
+    // single-instance SignalR until restart. A malformed connection string is
+    // a config error: logged loudly after Build (below) and startup continues.
+    try
+    {
+        // Round-trip through ConfigurationOptions so abortConnect=False (and a
+        // short connect timeout) are baked into the string the backplane parses:
+        // its multiplexer then connects in the background and reconnects after
+        // an outage instead of throwing on a dead Redis at startup.
+        var backplaneOptions = ConfigurationOptions.Parse(backplaneConfig);
+        backplaneOptions.AbortOnConnectFail = false;
+        backplaneOptions.ConnectTimeout = 1000;
+        signalR.AddStackExchangeRedis(backplaneOptions.ToString(true),
+            o => o.Configuration.ChannelPrefix = RedisChannel.Literal("ledger"));
+    }
+    catch (Exception ex)
+    {
+        backplaneError = ex.Message;
+    }
 }
 // Observability: traces and metrics over OTLP when an endpoint is set;
 // console traces in development otherwise.
@@ -131,6 +149,8 @@ if (prometheusEnabled) otel.WithMetrics(m => m.AddPrometheusExporter());
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+if (backplaneError is not null)
+    app.Logger.LogError("SignalR Redis backplane NOT configured ({Error}); this instance will not scale out. Fix Redis:ConnectionString/REDIS_URL and restart.", backplaneError);
 
 // A deployment that runs migrations as a separate step can use --migrate-only
 // and set RUN_MIGRATIONS=false on the app instances. Locally nothing changes.
