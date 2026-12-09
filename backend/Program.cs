@@ -179,7 +179,7 @@ try
     recurring.AddOrUpdate<MaintenanceJobs>("notification-dispatch", j => j.DispatchNotifications(), Cron.Minutely);
     recurring.AddOrUpdate<MaintenanceJobs>("notification-retention", j => j.PurgeNotifications(), Cron.Daily);
 }
-catch (Exception ex) { app.Logger.LogWarning(ex, "Could not register recurring jobs"); }
+catch (Exception ex) { app.Logger.LogError(ex, "Could not register recurring jobs - scheduled maintenance will NOT run until this is fixed and the instance restarted"); }
 
 app.UseHangfireDashboard("/hangfire", new DashboardOptions
 {

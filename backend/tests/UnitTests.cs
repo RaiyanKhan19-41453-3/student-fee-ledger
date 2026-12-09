@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using Ledger.Data;
 using Ledger.Dtos;
 using Ledger.Hubs;
@@ -173,6 +174,34 @@ public class NotificationDispatchUnitTests
         n = await db.Notifications.SingleAsync();
         Assert.Equal("Failed", n.Status);
         Assert.Equal(5, n.Attempts);
+        db.Dispose();
+    }
+
+    [Fact]
+    public async Task ReceiptIntegrityMismatch_IncrementsMetric()
+    {
+        long total = 0;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Name == "ledger.receipt.integrity.mismatches")
+                l.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, _, _) => total += value);
+        listener.Start();
+
+        var db = new LedgerDbContext(new DbContextOptionsBuilder<LedgerDbContext>()
+            .UseInMemoryDatabase("integrity-" + Guid.NewGuid().ToString("N")).Options);
+        // Counter says 3 receipts, there are 0 payment rows: a mismatch.
+        db.Branches.Add(new Branch { Id = "b1", Code = "01", Name = "Dhaka" });
+        db.Counters.Add(new BranchReceiptCounter { BranchId = "b1", LastNumber = 3 });
+        await db.SaveChangesAsync();
+
+        var jobs = new MaintenanceJobs(db, new Mock<INotificationSender>().Object,
+            new Mock<ILogger<MaintenanceJobs>>().Object);
+        await jobs.CheckReceiptIntegrity();
+
+        Assert.Equal(1, total);
         db.Dispose();
     }
 }
