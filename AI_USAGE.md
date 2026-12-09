@@ -34,6 +34,6 @@ running the app and the test suites.
 
 - Read all 4 PDF pages as rendered images, not just extracted text.
 - `docker compose up --build` plus a browser walkthrough of every screen.
-- 67 backend tests against real PostgreSQL, 30 frontend tests (unit + component), 2 Playwright browser tests, a 47-check API edge probe.
+- 70 backend tests against real PostgreSQL, 30 frontend tests (unit + component), 2 Playwright browser tests, a 47-check API edge probe.
 - Load test: 1,000 payment attempts with 100 created, 900 rejected with 422, 0 errors, no receipt gaps or duplicates.
 - Clean-clone test: cloned the committed repo and ran the full stack on alternate ports.
