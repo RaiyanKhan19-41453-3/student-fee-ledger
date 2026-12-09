@@ -126,7 +126,7 @@ This repo also includes what a client deployment needs beyond the assignment:
 - **Event-driven messaging:** the transactional outbox is published to RabbitMQ (durable topic exchange, quorum queue, publisher confirms, mandatory routing) and consumed idempotently (inbox dedupe, bounded retries with backoff, dead-letter queue). Delivery is at-least-once, never exactly-once.
 - **Real-time updates:** a SignalR hub with a Redis backplane pushes branch change notifications; the React client refetches on reconnect to recover missed ones.
 - **Persistent jobs:** Hangfire on PostgreSQL runs recurring outbox retention, receipt-integrity checks and notification cleanup, with a token-protected dashboard at `/hangfire`.
-- **Observability:** OpenTelemetry traces and metrics (ASP.NET Core, runtime, RabbitMQ, Npgsql sources, plus `ledger.*` meters) exported over OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+- **Observability:** OpenTelemetry traces and metrics (ASP.NET Core, runtime, RabbitMQ, Npgsql sources, plus `ledger.*` meters) exported over OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. An opt-in profile additionally exposes a Prometheus `/metrics` endpoint and brings up Prometheus (with alert rules) and Grafana with a provisioned ledger dashboard: `OTEL_PROMETHEUS_ENABLED=true docker compose --profile observability up -d`, then Grafana at http://localhost:3000 (admin password `GRAFANA_ADMIN_PASSWORD`, default `admin` - local only). Verified end-to-end: payment → Prometheus query → dashboard; the endpoint does not exist when the flag is off.
 - **Runbook** in [`OPERATIONS.md`](OPERATIONS.md) plus `scripts/backup.sh` / `scripts/restore.sh`.
 - **Portable deployment hooks**: the frontend API URL can be overridden at runtime (`/config.js`), probes can use `/health/live` and `/health/ready`, and migrations can run as a separate step (`--migrate-only` with `RUN_MIGRATIONS=false` on the instances). Actual Kubernetes or AWS manifests are deliberately not part of this assignment; OPERATIONS lists the changes a team would make.
 - **Horizontal scaling**: the backend has no host port; nginx owns `BACKEND_PORT` and fronts it, so scaling needs no override file:
@@ -139,13 +139,17 @@ Still required before a real go-live: authentication/roles (the brief forbids a 
 
 ## Tests
 
-63 backend tests - 50 xUnit integration tests against a real PostgreSQL plus 13 unit cases
+64 backend tests - 51 xUnit integration tests against a real PostgreSQL plus 13 unit cases
 (mocked cache/logger with Moq, in-memory DbContext, connection-string parsing). Integration coverage: discount rounding, fee snapshot immutability,
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
 **cross-day reversal reporting at the original branch**, **byte-for-byte payment immutability**,
-the **branch due report**, **idempotent payment replay** and **receipt reprint**.
-Plus 24 Vitest unit tests for Dhaka-time conversion, course-wise discount allocation and the program course draft.
+the **branch due report**, **idempotent payment replay**, **receipt reprint** and the
+**trigram search indexes** themselves.
+Plus 29 Vitest tests: 24 unit tests for Dhaka-time conversion, course-wise discount allocation
+and the program course draft, and 5 component/hook tests (CourseBreakdown rendering, Pager,
+guarded-mutation double-click). GitHub Actions runs a format gate, both suites with
+report-only coverage artifacts, and the Playwright E2E job using the same Docker profile.
 
 ### Run the tests with Docker only (recommended, same command on every OS)
 
@@ -253,6 +257,19 @@ stack (`docker compose up -d --scale backend=3`, load script run on the host aga
 balancer) produced the identical correctness result — 100 created, 900 rejected, no gaps or
 duplicates across instances (branch `22`, 5.4s wall on a single-host Docker setup).
 
+Mixed mode exercises payments **and** reversals concurrently and verifies its own accounting
+(collection totals, gapless receipts despite reversals, per-student dues):
+
+```bash
+node loadtest/loadtest.js http://localhost:8080 mixed
+# or inside Compose: docker compose --profile loadtest run --rm loadtest node loadtest.js http://lb:8080 mixed
+```
+
+Verified result (single instance, then repeated against 3 replicas with identical
+invariants): 240 attempts → 100 created, 140 rejected (422), 80 reversal attempts → 40 reversed
++ 40 rejected (409), report collected 70,000 / reversed 40,000 / net 30,000, receipts 1–100
+with no gaps or duplicates, zero due mismatches (3.6s single, branch `62`; 4.4s scaled, branch `28`).
+
 ## Project layout
 
 ```
@@ -264,7 +281,7 @@ backend/
   Models/       Student, Branch, Counter, TrainingProgram, Course, Enrollment, Payment, Reversal, OutboxEvent, InboxEvent, Notification
   Dtos/         request/response records
   Middleware/   exception handling, request logging
-  tests/        50 integration + 13 unit cases
+  tests/        51 integration + 13 unit cases
 frontend/
   src/
     lib/          typed api client, domain types, Dhaka time, money/discount, program draft (+ unit tests)

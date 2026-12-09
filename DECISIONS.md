@@ -87,7 +87,7 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
 
 ## Observability
 
-- **OpenTelemetry covers traces and metrics**, with ASP.NET Core, HttpClient, runtime, Npgsql, RabbitMQ and the app's own `ledger.*` meters. Export is OTLP and only enabled by an endpoint, so no collector is required locally.
+- **OpenTelemetry covers traces and metrics**, with ASP.NET Core, HttpClient, runtime, Npgsql, RabbitMQ and the app's own `ledger.*` meters. Export is OTLP and only enabled by an endpoint, so no collector is required locally. An opt-in compose profile (`OTEL_PROMETHEUS_ENABLED=true`) also exposes a Prometheus `/metrics` endpoint and ships Prometheus (alert rules validated with `promtool`) + Grafana with a provisioned dashboard whose queries use metric names verified against the live endpoint; with the flag off the route does not exist.
 - **Logs stay structured JSON** with a request correlation id; nothing logs passwords, tokens or payload bodies.
 
 ## Dates and reports
@@ -112,8 +112,10 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
 
 ## Search and paging
 
-- **Search is a case-insensitive literal substring** on the enrollment's name or mobile
-  (`lower` plus `strpos`), so `%` and `_` are not wildcards.
+- **Search is a case-insensitive literal substring** on the enrollment's name or mobile via
+  escaped `ILIKE` (escape char `\`, so `%` and `_` are not wildcards), backed by `pg_trgm` GIN
+  indexes. The migration creates the extension explicitly; on managed PostgreSQL the migration
+  role must be able to create it.
 - **The branch due report counts admissions, not people.** Siblings can share a mobile, so the metric is `enrollments` and the UI says "admissions".
 - **A student's reversal list is scoped to the current payment page**, because the history is unbounded.
 - **List endpoints are server-paged on request** (`page`/`pageSize`, with totals in
@@ -143,6 +145,5 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
 - TLS termination, a WAF and rate limiting.
 - A real payment gateway with settlement reconciliation.
 - HA PostgreSQL, read replicas, and partitioning `Payments` by month.
-- `pg_trgm` GIN indexes on `lower(Name)` and `lower(Mobile)` for very large student tables.
 - A `StudentNameHistory` table if historical spellings must be auditable.
 - Offsite backups, dashboards and alerts.

@@ -62,6 +62,9 @@ Database and data:
 - After the paging refactor, the student details query was not invalidated after a payment (the key was not a prefix): the Playwright cashier flow caught it, fixed with a shared base key.
 - Stored-data invariants all hold: payable math, discount rounding, branch counters,
   no overpayment, no orphan or double reversals, 10-digit unique receipts.
+- Student search was a sequential scan (`lower()` + `strpos`): now escaped `ILIKE` backed by
+  `pg_trgm` GIN indexes (migration creates the extension); the literal-wildcard regression test
+  stayed green and an index-existence test was added.
 
 UI:
 - The Setup branch form posted the wrong field names: fixed and retested.
@@ -75,6 +78,7 @@ UI:
 - Comma-separated course entry became a draft list with add, edit and remove.
 - Wide tables forced the mobile viewport open: they now scroll inside their card.
 - Print CSS verified in print media; a student name containing HTML is rendered as text.
+- Frontend component tests added (CourseBreakdown allocation rendering, Pager navigation/empty state, guarded-mutation double-click) with jsdom stubs for Mantine's ResizeObserver/matchMedia; the double-click test initially asserted synchronously and was corrected to await the async mutation start.
 - Whole-Taka inputs no longer accept decimals.
 - The UI was functional but plain: a small design system and restyled screens were added with no behavior change (E2E still passes, no overflow at 390 px).
 - Student details lacked the course-wise fee/discount/payable table the brief requires: a shared component now renders it, and the payments table shows branch names.
@@ -87,6 +91,7 @@ UI:
 
 Tooling, docs and operations:
 - CI ran `dotnet test --no-restore` on an unrestored project: fixed.
+- CI gained a `dotnet format` gate (code formatted locally first; only 4 files needed changes), report-only coverage artifacts (coverlet Cobertura backend, Vitest Cobertura frontend - both runs verified locally, no thresholds until a baseline exists), and a Playwright E2E job using the same Docker profile as local runs with report collection from the stopped container on failure.
 - CI's Vitest run collected the Playwright spec: excluded via `vitest.config.ts`.
 - The load test was not repeatable within a ~17 minute window: full timestamp used.
 - `DATABASE_URL` was ignored when appsettings had a connection string: resolver added.
@@ -135,10 +140,11 @@ codes, XSS attempts, narrow viewports, print media, and the first-run empty-data
 
 ## Verification snapshot
 
-- 63 backend tests (50 real-PostgreSQL integration plus 13 unit), green under three server timezones.
-- 24 frontend unit tests and 2 Playwright browser tests.
+- 64 backend tests (51 real-PostgreSQL integration plus 13 unit), green under three server timezones.
+- 29 frontend tests (24 unit plus 5 component/hook) and 2 Playwright browser tests.
 - 47 live edge-probe checks on a fresh database.
 - Load test: 100 created, 900 rejected with 422, 0 errors, 0 receipt gaps, 0 duplicates.
+- Mixed load mode (concurrent payments + reversals, self-verified accounting): 100 created, 140 rejected 422, 40 reversed + 40 duplicate-reversal 409s, report totals exact (70,000 / 40,000 / net 30,000), receipts 1-100 gapless, zero due mismatches - single instance and 3 replicas.
 - Migrations verified up, down to zero, and up again.
 - Clean clone runs the full stack.
-- GitHub Actions: current main is green. Of 40 historical runs, 39 succeeded and 1 failed (`9cd5ee6`, Vitest collected the Playwright spec, fixed in `31b307d`).
+- GitHub Actions: of 40 historical runs before the Tier-2 CI changes, 39 succeeded and 1 failed (`9cd5ee6`, Vitest collected the Playwright spec, fixed in `31b307d`). The Tier-2 workflow (format gate, coverage artifacts, E2E job) was verified locally with the identical commands (format verify clean, coverlet/Vitest coverage produced, Playwright 2/2 in Docker); its first GitHub run is the proof - check the Actions tab after push.
