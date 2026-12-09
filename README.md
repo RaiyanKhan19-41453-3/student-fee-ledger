@@ -51,7 +51,9 @@ Stop with `docker compose down`; add `-v` to also erase the database and Redis d
 are environment variables: `DATABASE_URL` (key-value or `postgres://` URI) or
 `ConnectionStrings__DefaultConnection`, and `REDIS_URL` or `Redis__ConnectionString`. Browser
 origins are an allowlist: localhost/127.0.0.1 by default, or set `CORS_ORIGINS` (comma separated)
-for a deployed frontend.
+for a deployed frontend. The backend also allowlists `Host` headers (`ALLOWED_HOSTS`,
+semicolon separated; default covers localhost, 127.0.0.1 and the compose service names) - add
+your real hostname when deploying behind a domain.
 
 **No login** - pick your branch from the dropdown at the top; payments are recorded under it.
 
@@ -137,7 +139,7 @@ Still required before a real go-live: authentication/roles (the brief forbids a 
 
 ## Tests
 
-60 backend tests - 49 xUnit integration tests against a real PostgreSQL plus 11 unit cases
+63 backend tests - 50 xUnit integration tests against a real PostgreSQL plus 13 unit cases
 (mocked cache/logger with Moq, in-memory DbContext, connection-string parsing). Integration coverage: discount rounding, fee snapshot immutability,
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
@@ -229,35 +231,40 @@ It creates a branch, a program, 100 students, then fires **1,000 full-due paymen
 
 ```json
 {
-  "branchCode": "16",
+  "branchCode": "24",
   "students": 100,
   "paymentsAttempted": 1000,
   "created": 100,
   "rejected422": 900,
   "other": 0,
+  "otherCodes": {},
   "receiptsChecked": 100,
   "firstReceipt": 1,
   "lastReceipt": 100,
   "gaps": 0,
   "duplicates": 0,
-  "wallSeconds": "2.9"
+  "wallSeconds": "3.6"
 }
 ```
 
 Exactly one successful payment per student, 900 overpayments rejected with 422, **zero 500s**,
-receipt numbers 1–100 with **no gaps and no duplicates**.
+receipt numbers 1–100 with **no gaps and no duplicates**. The same script against a 3-replica
+stack (`docker compose up -d --scale backend=3`, load script run on the host against the
+balancer) produced the identical correctness result — 100 created, 900 rejected, no gaps or
+duplicates across instances (branch `22`, 5.4s wall on a single-host Docker setup).
 
 ## Project layout
 
 ```
 backend/
   Controllers/  LedgerController (11 endpoints + bonus)
-  Services/     LedgerService, CacheService, OutboxWorker, domain exceptions
-  Data/         LedgerDbContext + migrations
-  Models/       Student, Branch, Counter, TrainingProgram, Course, Enrollment, Payment, Reversal, OutboxEvent
+  Services/     LedgerService facade + Setup/Enrollment/Payment/Report services, CacheService,
+                Messaging (outbox publisher/consumer), MaintenanceJobs, LedgerLive, domain exceptions
+  Data/         LedgerDbContext + migrations (and a design-time factory for EF tooling)
+  Models/       Student, Branch, Counter, TrainingProgram, Course, Enrollment, Payment, Reversal, OutboxEvent, InboxEvent, Notification
   Dtos/         request/response records
   Middleware/   exception handling, request logging
-  tests/        49 integration + 11 unit cases
+  tests/        50 integration + 13 unit cases
 frontend/
   src/
     lib/          typed api client, domain types, Dhaka time, money/discount, program draft (+ unit tests)

@@ -10,6 +10,7 @@ stateless (multiple instances are safe; correctness locks live in PostgreSQL).
 - `Redis__ConnectionString` (backend): Redis endpoint.
 - `REDIS_URL` (backend): fallback for Redis.
 - `BACKEND_PORT` / `FRONTEND_PORT` (compose): host ports, 8080 and 5173 by default.
+- `ALLOWED_HOSTS` (backend): semicolon-separated Host allowlist, default `localhost;127.0.0.1;backend;lb`. Add your real hostname(s) when deploying behind a domain.
 - `VITE_API_URL` (frontend **build**): baked in at build time, rebuild the image to change it.
 
 Never commit real credentials. In production use the platform's secret manager or
@@ -118,8 +119,8 @@ This assignment ships Docker Compose only. A team deploying to Kubernetes on AWS
 
 ## 9. Background jobs, real-time and observability
 
-- Hangfire dashboard: `http://localhost:8080/hangfire?token=<HANGFIRE_DASHBOARD_TOKEN>`. Recurring jobs: outbox retention (hourly), receipt integrity (15 min), notification retention (daily).
-- SignalR hub: `/hubs/ledger`. It needs the Redis backplane to reach clients connected to other instances; without Redis it still works for a single instance.
+- Hangfire dashboard: `/hangfire`, authenticated by the `X-Hangfire-Token` header only (query-string tokens end up in access logs). Example: `curl -H "X-Hangfire-Token: <HANGFIRE_DASHBOARD_TOKEN>" http://localhost:8080/hangfire`. With no token configured, only loopback requests are allowed. Recurring jobs: outbox retention (hourly), receipt integrity (15 min), notification dispatch (minutely, drains `Queued` notifications through the configured `INotificationSender`), notification retention (daily).
+- SignalR hub: `/hubs/ledger`. Payment/reversal/enrollment commits also push directly to the hub (best-effort, Redis backplane fans out across instances), so live UI updates do not depend on RabbitMQ being up; the messaging consumer remains the notification path. Without Redis the direct push still works for clients on the same instance.
 - Traces and metrics: set `OTEL_EXPORTER_OTLP_ENDPOINT` to any OTLP collector (Jaeger, Grafana Alloy, Aspire dashboard). Without it the app runs normally and exports nothing.
 - Watch: outbox backlog, dead-letter depth, Hangfire failed jobs, SignalR disconnects.
 

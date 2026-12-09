@@ -57,6 +57,8 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
 - **One row lock per student** serializes payments and reversals across processes. Due is computed
   after the lock, so overpayment returns 422 even with many cashiers.
 - **PostgreSQL is the only source of truth.** Receipts, locks and totals live there; Redis is a cache.
+- **Concurrent admissions with the same mobile retry up to 3 attempts** (fresh tracker each time, reusing the winner's Student row); a still-colliding mobile unique violation surfaces as 409, not 500.
+- **Code is split per aggregate** (setup, enrollment, payment, reports) behind the `ILedgerService` facade the controller uses. Raw-SQL lock queries take their table identifier from EF model metadata, so a table rename cannot silently break them at runtime.
 - **Each instance caps its Npgsql pool at 20** by default: replicas times pool must stay under
   `max_connections`, which was a real failure (500s) at 3 x 100.
 - **Reports read one snapshot.** Collection reports, the student list and the due report run their queries in a REPEATABLE READ transaction, so totals and rows cannot come from different database states.
@@ -72,13 +74,16 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
 - **Consumers are idempotent.** Each event id is recorded in an `Inbox` row in the same transaction as the projected notification, so a duplicate is acknowledged without doing the work twice.
 - **Failures are bounded.** A handler failure republishes to a retry queue with exponential backoff (tracked in an `x-retry` header); after the configured maximum the message goes to a dead-letter queue instead of looping.
 - **A broker outage loses no money.** Payments commit with their outbox rows and publish when RabbitMQ returns; the API stays usable meanwhile.
-- **The consumer projects a queued notification**, not financial state. Actually sending it is an SMS/email provider's job.
+- **The consumer projects a queued notification**, not financial state. A Hangfire job drains the
+  queue minutely through an `INotificationSender` seam (the default implementation logs the
+  message; a real SMS/email provider plugs in there): success marks the row `Sent`, failures
+  count attempts and turn `Failed` after 5, so one bad message never blocks the batch.
 
 ## Background jobs and real-time
 
-- **Hangfire owns recurring operational work** (outbox retention, receipt-integrity check, notification cleanup) because it gives persistence, retries and a dashboard. RabbitMQ still owns event delivery; the two are not mixed. Jobs are idempotent and marked `DisableConcurrentExecution`, so several instances cannot run them twice at once.
+- **Hangfire owns recurring operational work** (outbox retention, receipt-integrity check, notification dispatch and cleanup) because it gives persistence, retries and a dashboard. RabbitMQ still owns event delivery; the two are not mixed. Jobs are idempotent and marked `DisableConcurrentExecution`, so several instances cannot run them twice at once.
 - **The Hangfire dashboard is not public.** A configured token is required, otherwise only loopback requests are allowed.
-- **SignalR is a notification channel, not a data channel.** Messages say only that a branch changed, and the React client invalidates its queries to refetch authoritative data. A Redis backplane lets instances deliver to each other's clients; on reconnect the client re-subscribes and refetches, so missed messages are recovered. With no login, branch group membership is advisory; production would derive it from an authenticated user.
+- **SignalR is a notification channel, not a data channel.** Messages say only that a branch changed, and the React client invalidates its queries to refetch authoritative data. A Redis backplane lets instances deliver to each other's clients; on reconnect the client re-subscribes and refetches, so missed messages are recovered. With no login, branch group membership is advisory; production would derive it from an authenticated user. Commits also push directly to the hub (best-effort, 2s timeout, after the transaction commits) so live UI freshness does not depend on RabbitMQ being up; the consumer path remains for notification projection.
 
 ## Observability
 
@@ -121,7 +126,7 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
 - **Target .NET 10** (`net10.0`), which the brief allows (.NET 8 or newer) and which is an LTS
   release. It is not a zero-change retarget to .NET 8, because EF Core 10 and Npgsql 10 are used.
 - **No login**, per the brief. `/admin` is unprotected here; production would add authentication
-  and roles. CORS is an allowlist (`CORS_ORIGINS`).
+  and roles. CORS origins (`CORS_ORIGINS`) and `Host` headers (`ALLOWED_HOSTS`) are allowlists.
 - **The backend is fronted by nginx**, which owns `BACKEND_PORT`, so `--scale backend=N` works
   with no override file.
 - **The frontend reads runtime `/config.js`**, so one image works in every environment; the

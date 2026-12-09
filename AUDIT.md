@@ -21,6 +21,7 @@ API and money:
 - `collections?date=0001-01-01` crashed on a DateTime underflow: the day range is clamped.
 - Duplicate course names in one program caused a 500: validation returns 400.
 - Concurrent duplicate branch or program creation leaked 500s: unique violations map to 409.
+- Concurrent admissions with the same mobile retried only once before leaking a 500: bounded 3-attempt retry, then 409 for a mobile collision; covered by a 6-way concurrent test.
 - Bengali digits were accepted in branch codes: ASCII-only validation.
 - The receipt sequence at 100 million would emit 11 digits: explicit exhausted guard.
 - Unknown branch collection returned an empty 200: now 404.
@@ -49,6 +50,8 @@ Database and data:
 - `EnrollmentCourses.CourseId` gained its missing foreign key.
 - The full migration chain was verified up, down to zero, and up again.
 - Hangfire recurring jobs were registered through the static API before storage was initialised: fixed with `IRecurringJobManager`; a job-enqueue test now proves execution.
+- The ledger was one 577-line service and lock queries hard-coded table names: split per aggregate behind the existing facade, raw-SQL identifiers now come from EF metadata, and the unused `DomainErrors` helper was deleted. A design-time DbContext factory was added so EF migrations no longer execute the startup program.
+- Notifications were projected to `Queued` rows that nothing sent: a Hangfire dispatch job now drains them through an `INotificationSender` seam with per-row attempts, `Sent`/`Failed` states and a migration for the new columns; unit-tested with a mocked sender.
 - SignalR negotiate was blocked by CORS because credentialed requests were not allowed: `.AllowCredentials()` added (the origin allowlist is unchanged), and a hub round-trip test passes.
 - OpenTelemetry was added with OTLP export behind an env var, so no collector is required.
 - RabbitMQ integration: durable topology, publisher confirms with mandatory routing, inbox dedupe, bounded retries and a dead-letter queue, verified by end-to-end tests and a live payment.
@@ -91,8 +94,11 @@ Tooling, docs and operations:
 - Docs contradicted the code in several places (Repository layer, "no idempotency",
   Vite preview, "outbox safe", stale counts): all corrected.
 - OpenAPI was mapped in Production and `/health` answered 200 with the database down: OpenAPI is development-only and `/health` returns 503 when PostgreSQL is unreachable (Redis alone stays 200).
+- Live UI updates depended solely on the RabbitMQ consumer chain: commits now also push a best-effort hub notification directly (2s timeout, backplane fan-out), so a broker outage no longer stales the UI.
+- The Hangfire dashboard accepted its token in the query string (which lands in access logs): header-only now. `AllowedHosts: "*"` replaced with an env-driven host allowlist.
 - `.env.example` shipped a sample Hangfire dashboard token: now empty (loopback-only) with a warning comment.
 - `InvalidateStudentAsync` was a no-op cache method implying invalidation that never happened: removed from the interface and all call sites.
+- Backup/restore drill re-run on the final code: `scripts/backup.sh` then `scripts/restore.sh` on the running stack; payment/enrollment counts identical before and after (904/904), receipt sequences intact, `/health` healthy. Load evidence refreshed: single-instance and 3-replica runs both 100 created / 900 rejected / 0 gaps (see README).
 - `AI_USAGE.md` was too long and self-contradictory: rewritten short.
 - Commits were authored by a placeholder identity: metadata rewritten, content unchanged.
 
@@ -129,7 +135,7 @@ codes, XSS attempts, narrow viewports, print media, and the first-run empty-data
 
 ## Verification snapshot
 
-- 60 backend tests (49 real-PostgreSQL integration plus 11 unit), green under three server timezones.
+- 63 backend tests (50 real-PostgreSQL integration plus 13 unit), green under three server timezones.
 - 24 frontend unit tests and 2 Playwright browser tests.
 - 47 live edge-probe checks on a fresh database.
 - Load test: 100 created, 900 rejected with 422, 0 errors, 0 receipt gaps, 0 duplicates.
