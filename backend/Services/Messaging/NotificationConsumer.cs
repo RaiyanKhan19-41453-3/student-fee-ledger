@@ -49,7 +49,19 @@ public sealed class NotificationConsumer(IServiceScopeFactory scopes, RabbitConn
                 var consumer = new AsyncEventingBasicConsumer(ch);
                 consumer.ReceivedAsync += (_, ea) => HandleAsync(ch, confirmChannel, publishGate, ea, ct);
                 await ch.BasicConsumeAsync(RabbitNames.NotificationQueue, autoAck: false, consumer, ct);
-                await Task.Delay(Timeout.Infinite, ct);   // keep the channel alive until shutdown
+                // Wait in slices while the connection lives. Parking forever here
+                // (the previous shape) strands the consumer after a broker
+                // replacement: client-library recovery cannot restore a consumer
+                // whose queue did not exist at reconnect time, and this loop
+                // would never re-run setup. Dropping to the outer loop on a dead
+                // connection redeclares topology and re-consumes explicitly.
+                while (!ct.IsCancellationRequested && conn.IsOpen)
+                {
+                    try { await Task.Delay(TimeSpan.FromSeconds(5), ct); }
+                    catch (OperationCanceledException) { break; }
+                }
+                if (!ct.IsCancellationRequested)
+                    logger.LogWarning("Consumer connection lost; setting up consumption again");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (Exception ex)
