@@ -63,8 +63,16 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
 - **Each instance caps its Npgsql pool at 20** by default: replicas times pool must stay under
   `max_connections`, which was a real failure (500s) at 3 x 100.
 - **Reports read one snapshot.** Collection reports, the student list and the due report run their queries in a REPEATABLE READ transaction, so totals and rows cannot come from different database states.
-- **The transactional outbox** writes domain events in the same transaction. Workers claim with
-  `FOR UPDATE SKIP LOCKED` inside a transaction, so instances do not double-dispatch.
+- **The transactional outbox** writes domain events in the same transaction. Publishers use
+  claim-and-lease: a short transaction stamps claimed rows with a 2-minute lease
+  (`SKIP LOCKED`, so instances never double-claim), then publishing happens with no database
+  transaction or row locks held, each result recorded in its own short write. A crash mid-batch
+  leaves leases to expire and the events are reclaimed - at-least-once preserved without holding
+  locks across network calls. After 5 failed attempts an event is terminally dead-lettered in
+  place (status, error, timestamp, metric, alert) - never silently abandoned - and an operator
+  replays it via `POST /ops/outbox/{id}/replay`, which resets attempts on the same row so the
+  original event id (and inbox dedupe) is preserved. Terminal rows are excluded from the
+  retention purge until replayed and published.
 - **Connection configuration precedence:** `ConnectionStrings__DefaultConnection`, then
   `DATABASE_URL`, then appsettings. A `postgres://` URI is accepted for the first two.
 
@@ -73,18 +81,25 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
 - **The outbox is the only bridge to the broker.** Events are written in the same PostgreSQL transaction as the payment. RabbitMQ is never the source of truth for money, balances or receipts.
 - **Publishing is confirmed and mandatory.** Durable topic exchange, durable quorum queue, persistent messages. A row is marked published only after the broker confirms it. A crash between confirm and commit republishes it, so delivery is at-least-once, not exactly-once.
 - **Consumers are idempotent.** Each event id is recorded in an `Inbox` row in the same transaction as the projected notification, so a duplicate is acknowledged without doing the work twice.
-- **Failures are bounded.** A handler failure republishes to a retry queue with exponential backoff (tracked in an `x-retry` header); after the configured maximum the message goes to a dead-letter queue instead of looping.
+- **Failures are bounded.** A handler failure republishes to a retry queue with exponential backoff (tracked in an `x-retry` header); after the configured maximum the message goes to a dead-letter queue instead of looping. Retry and dead-letter publishes use the same confirmed+mandatory path as the outbox publisher, on a dedicated confirm channel: the original message is acked only after the replacement is positively confirmed and routed, and a failed replacement publish nacks the original instead of acking it.
 - **A broker outage loses no money.** Payments commit with their outbox rows and publish when RabbitMQ returns; the API stays usable meanwhile.
 - **The consumer projects a queued notification**, not financial state. A Hangfire job drains the
   queue minutely through an `INotificationSender` seam (the default implementation logs the
   message; a real SMS/email provider plugs in there): success marks the row `Sent`, failures
-  count attempts and turn `Failed` after 5, so one bad message never blocks the batch.
+  count attempts and turn `Failed` after 5, so one bad message never blocks the batch. The
+  states are distinct and must not be conflated: *consumed* = inbox row committed in the same
+  transaction as the projection; *queued* = a `Queued` notification row exists; *dispatched* =
+  the sender returned success and the row is `Sent`; *delivered* = the external provider
+  accepted and delivered it, which only the provider knows - the log sender, being a development
+  seam, records a would-be send and claims no delivery. Senders must key provider-side
+  idempotency on the notification id, because dispatch precedes the `Sent` marking (a crash in
+  between re-sends with the same key).
 
 ## Background jobs and real-time
 
 - **Hangfire owns recurring operational work** (outbox retention, receipt-integrity check, notification dispatch and cleanup) because it gives persistence, retries and a dashboard. RabbitMQ still owns event delivery; the two are not mixed. Jobs are idempotent and marked `DisableConcurrentExecution`, so several instances cannot run them twice at once.
 - **The Hangfire dashboard is not public.** A configured token is required, otherwise only loopback requests are allowed.
-- **SignalR is a notification channel, not a data channel.** Messages say only that a branch changed, and the React client invalidates its queries to refetch authoritative data. A Redis backplane lets instances deliver to each other's clients; on reconnect the client re-subscribes and refetches, so missed messages are recovered. With no login, branch group membership is advisory; production would derive it from an authenticated user. Commits also push directly to the hub (best-effort, 2s timeout, after the transaction commits) so live UI freshness does not depend on RabbitMQ being up; the consumer path remains for notification projection.
+- **SignalR is a notification channel, not a data channel.** Messages say only that a branch changed, and the React client invalidates its queries to refetch authoritative data. A Redis backplane lets instances deliver to each other's clients; on reconnect the client re-subscribes and refetches, so missed messages are recovered. With no login, branch group membership is advisory; production would derive it from an authenticated user. Commits also push directly to the hub (best-effort, 2s timeout, after the transaction commits) so live UI freshness does not depend on RabbitMQ being up; the consumer path remains for notification projection. The backplane is registered whenever Redis is configured, with `AbortOnConnectFail=false` baked into its connection string: there is no one-time startup probe, so an instance that started during a Redis outage reconnects its backplane automatically when Redis returns instead of silently staying single-instance until restart (verified with a two-instance test). A malformed backplane connection string is logged as an error naming the cause. Group membership remains unauthenticated by design (no-login brief); production derives branch from an authenticated cashier (see OPERATIONS.md go-live checklist).
 
 ## Observability
 
@@ -107,7 +122,9 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
 ## Redis
 
 - **Redis caches branches and programs only** (short TTLs, invalidated on writes), with fast
-  degradation if it is down and a cache flush after reconnect.
+  degradation if it is down and a cache flush after reconnect. Connection precedence:
+  `REDIS_URL` (env) beats the appsettings default, matching the database resolver - otherwise a
+  PaaS-provided `REDIS_URL` would be silently shadowed by the shipped localhost default.
 - **Collection reports are not cached.** A read racing a payment could repopulate a stale
   financial report; they are cheap to compute.
 

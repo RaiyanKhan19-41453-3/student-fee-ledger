@@ -1422,7 +1422,9 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         var log = NullLogger<OutboxPublisher>.Instance;
         BasicProperties Props(string id) => new()
         {
-            MessageId = id, Type = "PaymentReceived", ContentType = "application/json",
+            MessageId = id,
+            Type = "PaymentReceived",
+            ContentType = "application/json",
             DeliveryMode = DeliveryModes.Persistent,
         };
         var body = Encoding.UTF8.GetBytes("{}");

@@ -39,6 +39,11 @@ Receipts and concurrency:
 - Cross-process idempotency: one 201 and nine 200s with the same receipt, one payment.
 - Cross-process reversal race: 201 plus 409, one reversal.
 - Per-student locking and multi-instance outbox dispatch were verified, not just claimed.
+- Follow-up hardening (messaging/outage): outbox publishing used to hold row locks across network calls and silently abandon events after 5 attempts. Now claim-and-lease (short claim transaction, publish lock-free, per-event recorded results), terminal events are dead-lettered in place with error/metric/alert and replayable via ops endpoints with the original id preserved.
+- Retry/dead-letter publishing in the consumer used an unconfirmed channel: the original message could be acked after an unconfirmed replacement publish. Both paths now go through a shared confirmed+m mandatory publish on confirm channels; failure-injection tests cover unroutable returns and closed channels (exception, no ack).
+- SignalR scale-out was decided by a one-time startup probe and silently absent after a startup Redis outage: the backplane is now registered whenever Redis is configured with `AbortOnConnectFail=false` (auto-reconnect), a malformed string logs an error, and `REDIS_URL` env now correctly beats the appsettings localhost default (the same precedence bug shadowed the cache config in test-like setups).
+- Outage verification on the final build: backend started with Redis and RabbitMQ down (healthy, ready 200, hub negotiate 200, payment committed with outbox pending), then both services restored **without restarting the backend** - outbox published and notification consumed within seconds, `/health` redis back to up. Two instances then delivered SignalR messages cross-instance to branch subscribers only (other-branch client received nothing), and 30 concurrent payments split across instances produced gapless receipts.
+- Hangfire jobs gained cancellation propagation (EF + sender), retry policy on every job, a receipt-integrity metric with alert, terminal-only notification purge, and the sender contract now requires provider idempotency keyed on the notification id (crash between send and marking Sent re-sends with the same key).
 
 Reports and time:
 - Cross-day reversals were invisible in collection reports: query fixed and tested.
@@ -142,7 +147,7 @@ codes, XSS attempts, narrow viewports, print media, and the first-run empty-data
 - Authentication, roles, and protecting `/admin`: the brief explicitly requires no login.
 - TLS termination: deployment edge, not application code.
 - Offsite backups, monitoring dashboards and alerts: scripts and docs exist, infrastructure is the client's.
-- A real message broker and dead-letter queue: the transactional outbox is in place.
+- Production RabbitMQ HA (multi-node/managed cluster): the broker, quorum queues, retry and DLQ are implemented and verified on the single-node dev broker, which is **not** node-level HA; see OPERATIONS.md section 8 for the production topology.
 - Payment gateway integration and settlement reconciliation: external provider decision.
 - HA PostgreSQL, read replicas, partitioning: scale and infrastructure.
 - Bengali localization and an accessibility pass: optional product work.
@@ -150,7 +155,7 @@ codes, XSS attempts, narrow viewports, print media, and the first-run empty-data
 
 ## Verification snapshot
 
-- 67 backend tests (54 real-PostgreSQL integration plus 13 unit), green under three server timezones.
+- 70 backend tests (56 real-PostgreSQL integration plus 14 unit), green under three server timezones.
 - 30 frontend tests (25 unit plus 5 component/hook) and 2 Playwright browser tests.
 - 47 live edge-probe checks on a fresh database.
 - Load test: 100 created, 900 rejected with 422, 0 errors, 0 receipt gaps, 0 duplicates.

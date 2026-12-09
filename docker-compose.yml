@@ -26,6 +26,8 @@ services:
       timeout: 3s
       retries: 20
 
+  # Single-node DEVELOPMENT broker only - NOT high availability (quorum queues
+  # on one node replicate nowhere). Production topology: see OPERATIONS.md §8.
   rabbitmq:
     restart: unless-stopped
     image: rabbitmq:4.4.1-management-alpine

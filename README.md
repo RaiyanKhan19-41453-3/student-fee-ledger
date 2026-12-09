@@ -91,6 +91,7 @@ Bonuses (documented extras):
 
 - `GET /branches/{branchId}/dues` - due by program
 - `GET /receipts/{receiptNo}` - printable receipt / reprint
+- `GET /ops/outbox/dead-letters` + `POST /ops/outbox/{eventId}/replay` - terminal outbox failures and controlled replay (original event id preserved)
 
 Example flow (`curl`, bash/zsh; ids and codes shown once, reuse the returned ones):
 
@@ -139,7 +140,7 @@ Still required before a real go-live: authentication/roles (the brief forbids a 
 
 ## Tests
 
-67 backend tests - 54 xUnit integration tests against a real PostgreSQL plus 13 unit cases
+70 backend tests - 56 xUnit integration tests against a real PostgreSQL plus 14 unit cases
 (mocked cache/logger with Moq, in-memory DbContext, connection-string parsing). Integration coverage: discount rounding, fee snapshot immutability,
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
@@ -281,7 +282,7 @@ backend/
   Models/       Student, Branch, Counter, TrainingProgram, Course, Enrollment, Payment, Reversal, OutboxEvent, InboxEvent, Notification
   Dtos/         request/response records
   Middleware/   exception handling, request logging
-  tests/        54 integration + 13 unit cases
+  tests/        56 integration + 14 unit cases
 frontend/
   src/
     lib/          typed api client, domain types, Dhaka time, money/discount, program draft (+ unit tests)
