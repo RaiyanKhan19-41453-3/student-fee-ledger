@@ -15,6 +15,7 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
   rounded total, split across courses with largest-remainder so the rows add back exactly. It is
   never persisted and never used for due.
 - **Duplicate course IDs in one admission are removed**, so nobody is charged twice.
+- **No invented minima or fee caps.** Names and mobiles only need to be non-empty; a course fee may be 0 (free) or very large. The one strict format is the branch code (exactly 2 ASCII digits), because the 10-digit receipt format depends on it.
 
 ## Student identity
 
@@ -46,8 +47,10 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
   with 200; reusing a key for another student is 409. Without the header behavior is unchanged.
   The UI keeps one key per attempt across retries.
 - **Payment branch transport:** the brief does not fix it. The API accepts `X-Branch-Id` or a
-  `branchId` body field. Payments may be taken at any branch; the collection report attributes
-  them to the branch that received the money.
+  `branchId` body field, and if neither is sent it falls back to the enrollment's branch rather
+  than failing - the UI always sends its selected branch, so the fallback only serves API-only
+  callers. Payments may be taken at any branch; the collection report attributes them to the
+  branch that received the money.
 
 ## Concurrency and integrity
 
@@ -124,7 +127,8 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
 - **The frontend reads runtime `/config.js`**, so one image works in every environment; the
   build-time `VITE_API_URL` is the fallback.
 - **Migrations can run separately** (`--migrate-only`, `RUN_MIGRATIONS=false`), and the app has
-  `/health/live`, `/health/ready` and a detailed `/health`.
+  `/health/live`, `/health/ready` and a `/health` that returns 503 when PostgreSQL is
+  unreachable. The OpenAPI document is mapped in Development only, never in Production.
 - **Run locally with Docker Compose.** Kubernetes or AWS manifests are deliberately not
   included; OPERATIONS section 7 lists what a deploying team would change.
 

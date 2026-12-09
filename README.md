@@ -81,7 +81,7 @@ The admin area is a separate route (`/admin`), not a tab in the cashier dashboar
 6. `POST /students` - admission
 7. `GET /students` - all students with due (`?search=` by name or mobile)
 8. `GET /students/{studentId}` - one student's full account
-9. `POST /students/{studentId}/payments` - take money (branch via `X-Branch-Id` header or `branchId` body; optional `Idempotency-Key`)
+9. `POST /students/{studentId}/payments` - take money (branch via `X-Branch-Id` header or `branchId` body; omit both to use the enrollment branch; optional `Idempotency-Key`)
 10. `POST /payments/{paymentId}/reversal` - reverse a payment
 11. `GET /branches/{branchId}/collections?date=YYYY-MM-DD` - daily collection
 
@@ -89,6 +89,24 @@ Bonuses (documented extras):
 
 - `GET /branches/{branchId}/dues` - due by program
 - `GET /receipts/{receiptNo}` - printable receipt / reprint
+
+Example flow (`curl`, bash/zsh; ids and codes shown once, reuse the returned ones):
+
+```bash
+API=http://localhost:8080
+curl -s -X POST $API/branches -H 'Content-Type: application/json' \
+  -d '{"code":"01","name":"Dhaka"}'
+curl -s -X POST $API/programs -H 'Content-Type: application/json' \
+  -d '{"name":"Web Development - Spring 2027 Batch","courses":[{"name":"Frontend","feeAmount":3000},{"name":"Backend","feeAmount":4000}]}'
+# then, with the returned program/course/branch ids:
+curl -s -X POST $API/students -H 'Content-Type: application/json' \
+  -d '{"studentName":"Ayesha Rahman","mobile":"01712345678","branchId":"<branchId>","programId":"<programId>","courseIds":["<courseId>"],"discountPercent":15}'
+curl -s -X POST $API/students/<studentId>/payments -H 'Content-Type: application/json' \
+  -H 'X-Branch-Id: <branchId>' -d '{"amount":1000}'
+curl -s -X POST $API/payments/<paymentId>/reversal -H 'Content-Type: application/json' \
+  -d '{"reason":"Wrong amount"}'
+curl -s "$API/branches/<branchId>/collections?date=2026-12-09"   # a Dhaka (Asia/Dhaka) day
+```
 
 Core rules: integer Taka; discount 0–100 with max 2 decimals, rounded half-up; fee snapshots frozen at
 admission; `due = payable − non-reversed payments`; overpayment → **422**; receipts are 10 digits,
@@ -102,7 +120,7 @@ This repo also includes what a client deployment needs beyond the assignment:
 - **Idempotent payments** - an optional `Idempotency-Key` header; a retry returns the original payment (200) instead of creating a second one.
 - **Printable receipts** - `/receipts/:receiptNo` in the UI, reachable from student details and the collection report, with print-only styling.
 - **Structured logs + correlation id** (`X-Request-Id`), health endpoints reporting PostgreSQL and Redis.
-- **nginx** serving the built SPA as a non-root container (with React Router fallback), and base images pinned to verified versions.
+- **nginx** serving the built SPA as a non-root container (with React Router fallback). Base images are pinned to verified release lines (the ASP.NET runtime tag floats within its major/minor line).
 - **Event-driven messaging:** the transactional outbox is published to RabbitMQ (durable topic exchange, quorum queue, publisher confirms, mandatory routing) and consumed idempotently (inbox dedupe, bounded retries with backoff, dead-letter queue). Delivery is at-least-once, never exactly-once.
 - **Real-time updates:** a SignalR hub with a Redis backplane pushes branch change notifications; the React client refetches on reconnect to recover missed ones.
 - **Persistent jobs:** Hangfire on PostgreSQL runs recurring outbox retention, receipt-integrity checks and notification cleanup, with a token-protected dashboard at `/hangfire`.
@@ -119,7 +137,7 @@ Still required before a real go-live: authentication/roles (the brief forbids a 
 
 ## Tests
 
-57 backend tests - 46 xUnit integration tests against a real PostgreSQL plus 11 unit cases
+60 backend tests - 49 xUnit integration tests against a real PostgreSQL plus 11 unit cases
 (mocked cache/logger with Moq, in-memory DbContext, connection-string parsing). Integration coverage: discount rounding, fee snapshot immutability,
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
@@ -239,7 +257,7 @@ backend/
   Models/       Student, Branch, Counter, TrainingProgram, Course, Enrollment, Payment, Reversal, OutboxEvent
   Dtos/         request/response records
   Middleware/   exception handling, request logging
-  tests/        46 integration + 11 unit cases
+  tests/        49 integration + 11 unit cases
 frontend/
   src/
     lib/          typed api client, domain types, Dhaka time, money/discount, program draft (+ unit tests)

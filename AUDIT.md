@@ -27,6 +27,10 @@ API and money:
 - Model-validation errors had a different JSON shape: unified to `{ error, message }`.
 - A reversal reason like `"  a  "` passed the length check: trimmed and re-validated.
 - A lower bound on `receivedAt` rejected legitimate entries: removed, policy documented.
+- The enrollment create response returned an empty `branchName` (navigation not loaded): filled explicitly, with a create-response and unit assertion.
+- A payment with no branch anywhere returned 400: now falls back to the enrollment branch (the brief does not fix the transport), tested end to end.
+- Invented minima/caps rejected brief-silent input (name `A`, mobile `123`, fee `0`, fee above 100M): relaxed to non-empty / whole-Taka range, tested.
+- A decimal amount produced the binding message "The req field is required.": mapped to a cashier-readable validation message.
 
 Receipts and concurrency:
 - Reversed receipt numbers are never reused: direct pay, reverse, pay test added.
@@ -86,6 +90,9 @@ Tooling, docs and operations:
 - Redis outage caused slow reads and no recovery: connected check plus reconnect flush.
 - Docs contradicted the code in several places (Repository layer, "no idempotency",
   Vite preview, "outbox safe", stale counts): all corrected.
+- OpenAPI was mapped in Production and `/health` answered 200 with the database down: OpenAPI is development-only and `/health` returns 503 when PostgreSQL is unreachable (Redis alone stays 200).
+- `.env.example` shipped a sample Hangfire dashboard token: now empty (loopback-only) with a warning comment.
+- `InvalidateStudentAsync` was a no-op cache method implying invalidation that never happened: removed from the interface and all call sites.
 - `AI_USAGE.md` was too long and self-contradictory: rewritten short.
 - Commits were authored by a placeholder identity: metadata rewritten, content unchanged.
 
@@ -122,7 +129,7 @@ codes, XSS attempts, narrow viewports, print media, and the first-run empty-data
 
 ## Verification snapshot
 
-- 57 backend tests (41 real-PostgreSQL integration plus 11 unit), green under three server timezones.
+- 60 backend tests (49 real-PostgreSQL integration plus 11 unit), green under three server timezones.
 - 24 frontend unit tests and 2 Playwright browser tests.
 - 47 live edge-probe checks on a fresh database.
 - Load test: 100 created, 900 rejected with 422, 0 errors, 0 receipt gaps, 0 duplicates.
