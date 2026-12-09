@@ -34,7 +34,7 @@ export default function StudentsPage() {
       <Group>
         <TextInput leftSection={<IconSearch size={16} />} placeholder="Search name or mobile" value={search}
           onChange={e => { setSearch(e.target.value); setPage(1) }} w={340} />
-        <Button variant="light" onClick={() => studentsQ.refetch()}>Search</Button>
+        <Button variant="light" onClick={() => setQuery(search)}>Search</Button>
       </Group>
     </Paper>
 

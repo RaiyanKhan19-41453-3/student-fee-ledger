@@ -18,8 +18,10 @@ export function draftToCourses(draft: CourseDraft[] | undefined): CourseInput[] 
   const courses: CourseInput[] = []
   for (const row of draft) {
     const name = (row?.name || '').trim()
-    const fee = Number(row?.fee)
-    if (!name || !Number.isInteger(fee) || fee < 1) return null
+    // Empty must not become a free course via Number('') === 0; a deliberate 0 is valid.
+    if (!name || row?.fee === '' || row?.fee === undefined || row?.fee === null || String(row.fee).trim() === '') return null
+    const fee = Number(row.fee)
+    if (!Number.isInteger(fee) || fee < 0) return null
     courses.push({ name, feeAmount: fee })
   }
   const unique = new Set(courses.map(c => c.name.toLowerCase()))

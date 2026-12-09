@@ -7,6 +7,11 @@ describe('new-program course draft', () => {
       .toEqual([{ name: 'Frontend', feeAmount: 5000 }, { name: 'Backend', feeAmount: 6000 }])
   })
 
+  it('accepts a deliberate zero fee (free course)', () => {
+    expect(draftToCourses([{ name: 'Free Intro', fee: 0 }]))
+      .toEqual([{ name: 'Free Intro', feeAmount: 0 }])
+  })
+
   it('rejects an empty draft', () => {
     expect(draftToCourses([])).toBeNull()
     expect(draftToCourses(undefined)).toBeNull()
@@ -15,8 +20,9 @@ describe('new-program course draft', () => {
   it('rejects a row without a name or a valid fee', () => {
     expect(draftToCourses([{ name: '', fee: 100 }])).toBeNull()
     expect(draftToCourses([{ name: 'Frontend', fee: '' }])).toBeNull()
-    expect(draftToCourses([{ name: 'Frontend', fee: 0 }])).toBeNull()
+    expect(draftToCourses([{ name: 'Frontend', fee: ' ' }])).toBeNull()
     expect(draftToCourses([{ name: 'Frontend', fee: 10.5 }])).toBeNull()
+    expect(draftToCourses([{ name: 'Frontend', fee: -5 }])).toBeNull()
   })
 
   it('rejects duplicate course names (case-insensitive)', () => {

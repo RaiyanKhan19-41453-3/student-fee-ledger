@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Alert, Badge, Button, Group, Paper, Text, ThemeIcon, Title } from '@mantine/core'
 import { IconArrowLeft, IconPrinter, IconReceipt } from '@tabler/icons-react'
-import { bdTime, money } from '../../lib/api'
+import { ApiError, bdTime, friendlyMessage, money } from '../../lib/api'
 import { useReceipt } from '../../hooks/queries'
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -17,7 +17,10 @@ export default function ReceiptPage() {
   const { receiptNo } = useParams<{ receiptNo: string }>()
   const receiptQ = useReceipt(receiptNo)
 
-  if (receiptQ.isError) return <Text c="dimmed">Receipt not found. <Link to="/">Back to the dashboard</Link>.</Text>
+  if (receiptQ.isError) {
+    const notFound = receiptQ.error instanceof ApiError && receiptQ.error.status === 404
+    return <Text c="dimmed">{notFound ? 'Receipt not found.' : friendlyMessage(receiptQ.error)} <Link to="/">Go to admission</Link>.</Text>
+  }
   if (!receiptQ.data) return <Text c="dimmed">Loading receipt…</Text>
 
   const r = receiptQ.data

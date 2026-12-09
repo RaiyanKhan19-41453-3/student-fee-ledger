@@ -31,9 +31,9 @@ export default function CourseFeeForm({ programs }: { programs: Program[] }) {
       <Select label="Course"
         data={programs.flatMap(p => p.courses.map(c => ({ value: c.id, label: `${c.name} - ${money(c.feeAmount)}` })))}
         value={courseId} onChange={setCourseId} />
-      <NumberInput label="New fee" min={1} mt="sm" decimalScale={0} allowDecimal={false}
+      <NumberInput label="New fee" min={0} mt="sm" decimalScale={0} allowDecimal={false}
         value={amount} onChange={setAmount} />
-      <Button mt="sm" loading={patch.isPending} disabled={!courseId || !amount}
+      <Button mt="sm" loading={patch.isPending} disabled={!courseId || amount === '' || amount === undefined}
         onClick={() => {
           if (courseId) patch.mutateGuarded({ courseId, feeAmount: Number(amount) })
         }}>Update</Button>
