@@ -65,6 +65,13 @@ builder.Services.AddHangfire(cfg => cfg
     .UsePostgreSqlStorage(o => o.UseNpgsqlConnection(conn)));
 builder.Services.AddHangfireServer(o => o.WorkerCount = 2);
 builder.Services.AddControllers();
+// Strict JSON numbers: the web defaults silently accept quoted numbers ("100"
+// for a Taka amount). Money fields must arrive as JSON numbers, like every
+// client we ship already sends.
+builder.Services.ConfigureHttpJsonOptions(o =>
+    o.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict);
+builder.Services.Configure<Microsoft.AspNetCore.Mvc.JsonOptions>(o =>
+    o.JsonSerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict);
 builder.Services.Configure<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>(o =>
 {
     // One error shape for the whole API: { error, message }.

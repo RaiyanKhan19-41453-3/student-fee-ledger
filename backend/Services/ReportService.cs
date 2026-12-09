@@ -29,11 +29,9 @@ public sealed class ReportService(LedgerDbContext db) : IReportService
         // Money totals and counts are for the WHOLE day, independent of paging.
         var collected = await payFilter.SumAsync(p => p.Amount);
         var paymentTotal = await payFilter.CountAsync();
-        IQueryable<Payment> payPage = payFilter
+        IQueryable<Payment> payPage = Paged(payFilter
             .Include(p => p.Enrollment)
-            .OrderBy(p => p.ReceivedAt).ThenBy(p => p.Id);
-        if (paymentsPage is not null && paymentsPageSize is not null)
-            payPage = payPage.Skip((paymentsPage.Value - 1) * paymentsPageSize.Value).Take(paymentsPageSize.Value);
+            .OrderBy(p => p.ReceivedAt).ThenBy(p => p.Id), paymentsPage, paymentsPageSize);
         var payments = await payPage.ToListAsync();
 
         // Reversals are counted on the REVERSAL day at the ORIGINAL payment's branch.
@@ -41,11 +39,9 @@ public sealed class ReportService(LedgerDbContext db) : IReportService
             .Where(r => r.ReversedAt >= start && r.ReversedAt < end && r.Payment.BranchId == branchId);
         var reversed = await revFilter.SumAsync(r => r.Payment.Amount);
         var reversalTotal = await revFilter.CountAsync();
-        IQueryable<Reversal> revPage = revFilter
+        IQueryable<Reversal> revPage = Paged(revFilter
             .Include(r => r.Payment).ThenInclude(p => p.Enrollment)
-            .OrderBy(r => r.ReversedAt).ThenBy(r => r.Id);
-        if (reversalsPage is not null && reversalsPageSize is not null)
-            revPage = revPage.Skip((reversalsPage.Value - 1) * reversalsPageSize.Value).Take(reversalsPageSize.Value);
+            .OrderBy(r => r.ReversedAt).ThenBy(r => r.Id), reversalsPage, reversalsPageSize);
         var reversals = await revPage.ToListAsync();
 
         await tx.CommitAsync();

@@ -121,9 +121,7 @@ public sealed class EnrollmentService(LedgerDbContext db, IHubContext<LedgerHub>
         }
 
         var total = await q.CountAsync();
-        q = q.OrderByDescending(e => e.CreatedAt).ThenBy(e => e.Id);
-        if (page is not null && pageSize is not null)
-            q = q.Skip((page.Value - 1) * pageSize.Value).Take(pageSize.Value);
+        q = Paged(q.OrderByDescending(e => e.CreatedAt).ThenBy(e => e.Id), page, pageSize);
 
         var rows = await q.ToListAsync();
         // Only aggregate payments for the students actually returned.
@@ -160,9 +158,9 @@ public sealed class EnrollmentService(LedgerDbContext db, IHubContext<LedgerHub>
             .Where(p => !db.Reversals.Any(r => r.PaymentId == p.Id))
             .SumAsync(p => p.Amount);
 
-        IQueryable<Payment> pageQ = paymentsQ.OrderByDescending(p => p.ReceivedAt).ThenBy(p => p.Id);   // newest first
-        if (paymentsPage is not null && paymentsPageSize is not null)
-            pageQ = pageQ.Skip((paymentsPage.Value - 1) * paymentsPageSize.Value).Take(paymentsPageSize.Value);
+        IQueryable<Payment> pageQ = Paged(
+            paymentsQ.OrderByDescending(p => p.ReceivedAt).ThenBy(p => p.Id),   // newest first
+            paymentsPage, paymentsPageSize);
         var payments = await pageQ.ToListAsync();
 
         // Only the reversals of the payments on this page: the history is

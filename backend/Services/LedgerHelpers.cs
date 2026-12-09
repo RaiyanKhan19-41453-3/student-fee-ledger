@@ -62,6 +62,19 @@ public static class LedgerHelpers
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Applies optional paging without int32 overflow: (page-1)*pageSize is computed
+    /// in long, and a skip beyond int.MaxValue is simply an empty page (the caller
+    /// still reports the real total). Without this, page=99999999 overflows to a
+    /// negative Skip and a 500.
+    /// </summary>
+    public static IQueryable<T> Paged<T>(IQueryable<T> query, int? page, int? pageSize)
+    {
+        if (page is null || pageSize is null) return query;
+        var skip = (long)(page.Value - 1) * pageSize.Value;
+        return skip > int.MaxValue ? query.Take(0) : query.Skip((int)skip).Take(pageSize.Value);
+    }
+
     /// <summary>Quoted physical table name from EF metadata, so raw SQL cannot drift from the model on a rename.</summary>
     public static string QuotedTable<T>(LedgerDbContext db) where T : class
         => "\"" + db.Model.FindEntityType(typeof(T))!.GetTableName()! + "\"";

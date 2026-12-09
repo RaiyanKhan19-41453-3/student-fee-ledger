@@ -89,8 +89,7 @@ public sealed class SetupService(LedgerDbContext db, ICacheService cache) : ISet
         }
 
         var total = await db.Programs.CountAsync();
-        var items = await Project(db.Programs.AsNoTracking().OrderBy(p => p.Name).ThenBy(p => p.Id)
-            .Skip((page.Value - 1) * pageSize.Value).Take(pageSize.Value)).ToListAsync();
+        var items = await Paged(Project(db.Programs.AsNoTracking().OrderBy(p => p.Name).ThenBy(p => p.Id)), page, pageSize).ToListAsync();
         return (items, total);
     }
 

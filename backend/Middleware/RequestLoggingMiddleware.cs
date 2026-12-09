@@ -10,8 +10,15 @@ public sealed class RequestLoggingMiddleware(RequestDelegate next, ILogger<Reque
 {
     public async Task InvokeAsync(HttpContext ctx)
     {
-        var requestId = ctx.Request.Headers["X-Request-Id"].FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(requestId)) requestId = Guid.NewGuid().ToString("N");
+        // Accept a client correlation id only in a safe shape (bounded ASCII token);
+        // anything else (huge, spaces, punctuation) is replaced, so echoing it into
+        // a response header and a log line can never break the response (an
+        // unbounded id previously produced a 502 at the balancer).
+        var supplied = ctx.Request.Headers["X-Request-Id"].FirstOrDefault();
+        var requestId = supplied is { Length: >= 1 and <= 64 }
+                        && supplied.All(ch => ch is >= '0' and <= '9' or >= 'a' and <= 'z' or >= 'A' and <= 'Z' or '-' or '_')
+            ? supplied
+            : Guid.NewGuid().ToString("N");
         ctx.Response.Headers["X-Request-Id"] = requestId;
 
         var sw = Stopwatch.StartNew();

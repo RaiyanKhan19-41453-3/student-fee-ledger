@@ -863,6 +863,74 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         Assert.Equal(2, defs.Count);
     }
 
+    [Fact]
+    public async Task HugePageNumbers_ReturnEmptyPagesNot500()
+    {
+        // (page-1)*pageSize overflows int32 at these values; the result must be
+        // an empty page with the real total, never a 500.
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        await PayAsync(c, sid, b, 100);
+        var day = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(6)).ToString("yyyy-MM-dd");
+
+        var students = await c.GetAsync("/students?page=99999999&pageSize=200");
+        Assert.Equal(HttpStatusCode.OK, students.StatusCode);
+        Assert.Empty((await students.Content.ReadFromJsonAsync<List<StudentSummary>>())!);
+
+        var programs = await c.GetAsync("/programs?page=2147483647&pageSize=200");
+        Assert.Equal(HttpStatusCode.OK, programs.StatusCode);
+        Assert.Empty((await programs.Content.ReadFromJsonAsync<List<ProgramResp>>())!);
+
+        var detail = await c.GetAsync($"/students/{sid}?paymentsPage=99999999&paymentsPageSize=200");
+        Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
+        Assert.Empty((await detail.Content.ReadFromJsonAsync<Envelope>())!.Payments);
+
+        var collection = await c.GetAsync($"/branches/{b}/collections?date={day}&paymentsPage=99999999&paymentsPageSize=200&reversalsPage=99999999&reversalsPageSize=200");
+        Assert.Equal(HttpStatusCode.OK, collection.StatusCode);
+        var report = await collection.Content.ReadFromJsonAsync<CollectionResp>();
+        Assert.Empty(report!.Payments);
+        Assert.Equal(100, report.TotalCollected);   // totals are page-independent
+    }
+
+    [Fact]
+    public async Task QuotedJsonNumbers_AreRejected()
+    {
+        // Strict number handling: money/percent fields must be JSON numbers,
+        // not strings the web defaults used to coerce silently.
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+
+        async Task<HttpStatusCode> RawPost(string path, string json, string? branch = null)
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            if (branch is not null) req.Headers.Add("X-Branch-Id", branch);
+            return (await c.SendAsync(req)).StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.BadRequest, await RawPost($"/students/{sid}/payments", "{\"amount\":\"100\"}", b));
+        Assert.Equal(HttpStatusCode.BadRequest, await RawPost("/programs", "{\"name\":\"Quoted Fee\",\"courses\":[{\"name\":\"C\",\"feeAmount\":\"100\"}]}"));
+        Assert.Equal(HttpStatusCode.BadRequest, await RawPost("/students",
+            $"{{\"studentName\":\"Q\",\"mobile\":\"01700000001\",\"branchId\":\"{b}\",\"programId\":\"{p}\",\"courseIds\":[\"{c1}\"],\"discountPercent\":\"10\"}}"));
+    }
+
+    [Fact]
+    public async Task OversizedRequestId_IsReplacedNotEchoed()
+    {
+        using var c = Client();
+        var huge = new string('x', 5000);
+        var req = new HttpRequestMessage(HttpMethod.Get, "/health");
+        req.Headers.Add("X-Request-Id", huge);
+        var r = await c.SendAsync(req);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var echoed = r.Headers.GetValues("X-Request-Id").Single();
+        Assert.NotEqual(huge, echoed);
+        Assert.True(echoed.Length <= 64);
+    }
+
     // ── idempotency, receipts, health ──
     async Task<HttpResponseMessage> PayRawAsync(HttpClient c, string studentId, string branchId, long amount, string? key)
     {
