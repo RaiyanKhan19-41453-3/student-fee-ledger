@@ -11,9 +11,11 @@ namespace Ledger.Services.Messaging;
 /// Claim-and-lease outbox publisher. Claiming happens in a short transaction
 /// (rows stamped with a lease, committed immediately); publishing to RabbitMQ
 /// then happens with **no database transaction or row locks held**, and each
-/// result is recorded in its own short SaveChanges. A crash between broker
-/// confirm and marking published lets the lease expire (2 minutes) and the
-/// event is republished: at-least-once, consumers dedupe by event id.
+/// result is recorded with a conditional update keyed on the row still being
+/// unpublished, so a slow publisher whose lease expired and was reclaimed can
+/// never overwrite the winning publisher's outcome with its stale snapshot.
+/// A crash between broker confirm and recording lets the lease expire (2
+/// minutes) and the event is republished: at-least-once, consumers dedupe.
 /// After 5 failed attempts an event is terminally dead-lettered in place
 /// (visible via /ops/outbox/dead-letters, metric counter, replay resets it
 /// with its original id) instead of being silently abandoned by the query.
@@ -46,6 +48,10 @@ public sealed class OutboxPublisher(IServiceScopeFactory scopes, RabbitConnectio
         var conn = await rabbit.GetAsync(ct);
         if (conn is null) return;
 
+        // Topology first: on a fresh/replaced broker this redeclares before
+        // any publish is attempted, so missing-topology failures never burn attempts.
+        await RabbitTopology.EnsureDeclaredAsync(conn, ct);
+
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
 
@@ -70,6 +76,9 @@ public sealed class OutboxPublisher(IServiceScopeFactory scopes, RabbitConnectio
             await tx.CommitAsync(ct);
         }
         if (claimed.Count == 0) return;
+        // Detach snapshots: outcomes are recorded by conditional update on the
+        // live row, never by writing these (possibly stale) objects back.
+        db.ChangeTracker.Clear();
 
         // ---- publish (no transaction or locks held) ----
         var channelOptions = new CreateChannelOptions(
@@ -79,13 +88,12 @@ public sealed class OutboxPublisher(IServiceScopeFactory scopes, RabbitConnectio
         using var gate = new SemaphoreSlim(1, 1);
 
         var stop = false;
-        var leasesToRelease = false;
+        var remainingIds = new List<string>();
         foreach (var ev in claimed)
         {
             if (stop)
             {
-                ev.LeaseUntil = null;   // unattempted this cycle: release claim
-                leasesToRelease = true;
+                remainingIds.Add(ev.Id);
                 continue;
             }
             try
@@ -104,35 +112,92 @@ public sealed class OutboxPublisher(IServiceScopeFactory scopes, RabbitConnectio
                     channel, gate, RabbitNames.Exchange, RoutingKey(ev.Type), props,
                     Encoding.UTF8.GetBytes(ev.Payload), logger, ct);
 
-                ev.Published = true;
-                ev.PublishedAt = DateTime.UtcNow;
-                ev.LastError = null;
-                ev.LeaseUntil = null;
-                await db.SaveChangesAsync(ct);
-                LedgerMetrics.EventsPublished.Add(1);
+                if (await RecordPublishedAsync(db, ev.Id, ct))
+                    LedgerMetrics.EventsPublished.Add(1);
+                // else: another publisher already recorded it (lease expired
+                // mid-publish and it was reclaimed): duplicate delivery, the
+                // consumer dedupes - nothing to overwrite, by design.
             }
             catch (Exception ex)
             {
-                ev.Attempts++;
-                ev.LastError = ex.Message.Length > 500 ? ex.Message[..500] : ex.Message;
-                ev.LeaseUntil = null;
-                if (ev.Attempts >= MaxAttempts)
+                var (attempts, becameDeadLetter) = await RecordFailureAsync(db, ev.Id, ex.Message, ct);
+                if (attempts < 0)
                 {
-                    ev.DeadLetteredAt = DateTime.UtcNow;
-                    LedgerMetrics.OutboxDeadLettered.Add(1);
+                    logger.LogDebug("Publish of {Id} failed but the row was already resolved by another publisher; not overwriting", ev.Id);
+                }
+                else if (becameDeadLetter)
+                {
                     logger.LogError(ex,
                         "Outbox event {Id} ({Type}) exhausted {Attempts} attempts and is dead-lettered; replay via POST /ops/outbox/{Id}/replay",
-                        ev.Id, ev.Type, ev.Attempts, ev.Id);
+                        ev.Id, ev.Type, attempts, ev.Id);
                 }
                 else
                 {
-                    logger.LogWarning(ex, "Publishing event {Id} failed (attempt {Attempts})", ev.Id, ev.Attempts);
+                    logger.LogWarning(ex, "Publishing event {Id} failed (attempt {Attempts})", ev.Id, attempts);
                 }
-                await db.SaveChangesAsync(ct);
                 stop = true;   // broker trouble: leave the rest for the next cycle (leases released below)
             }
         }
-        if (leasesToRelease) await db.SaveChangesAsync(ct);
+        if (remainingIds.Count > 0)
+        {
+            try
+            {
+                await db.Outbox.Where(o => remainingIds.Contains(o.Id) && !o.Published)
+                    .ExecuteUpdateAsync(s => s.SetProperty(o => o.LeaseUntil, (DateTime?)null), CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                logger.LogDebug(ex, "Releasing leases of unattempted claimed events failed; leases expire at {Lease}", now.Add(LeaseDuration));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Marks an event published iff it still is unpublished. Returns false when
+    /// another publisher already resolved it (stale-snapshot overwrite guard).
+    /// </summary>
+    internal static async Task<bool> RecordPublishedAsync(LedgerDbContext db, string id, CancellationToken ct = default)
+    {
+        var updated = await db.Outbox
+            .Where(o => o.Id == id && !o.Published)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(o => o.Published, true)
+                .SetProperty(o => o.PublishedAt, DateTime.UtcNow)
+                .SetProperty(o => o.LastError, (string?)null)
+                .SetProperty(o => o.LeaseUntil, (DateTime?)null), ct);
+        return updated > 0;
+    }
+
+    /// <summary>
+    /// Atomically increments the live row's attempt counter and records the
+    /// error. Returns (-1, false) when the row was already resolved by another
+    /// publisher. On reaching the attempt ceiling the row is stamped
+    /// dead-lettered exactly once (the transition the metric counts).
+    /// </summary>
+    internal static async Task<(int Attempts, bool BecameDeadLettered)> RecordFailureAsync(
+        LedgerDbContext db, string id, string error, CancellationToken ct = default)
+    {
+        var truncated = error.Length > 500 ? error[..500] : error;
+        var updated = await db.Outbox
+            .Where(o => o.Id == id && !o.Published)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(o => o.Attempts, o => o.Attempts + 1)
+                .SetProperty(o => o.LastError, truncated)
+                .SetProperty(o => o.LeaseUntil, (DateTime?)null), ct);
+        if (updated == 0) return (-1, false);
+
+        var attempts = await db.Outbox.AsNoTracking()
+            .Where(o => o.Id == id).Select(o => o.Attempts).SingleAsync(ct);
+        var becameDeadLetter = false;
+        if (attempts >= MaxAttempts)
+        {
+            var stamped = await db.Outbox
+                .Where(o => o.Id == id && !o.Published && o.Attempts >= MaxAttempts && o.DeadLetteredAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.DeadLetteredAt, DateTime.UtcNow), ct);
+            becameDeadLetter = stamped > 0;
+            if (becameDeadLetter) LedgerMetrics.OutboxDeadLettered.Add(1);
+        }
+        return (attempts, becameDeadLetter);
     }
 
     static string RoutingKey(string type) => type switch

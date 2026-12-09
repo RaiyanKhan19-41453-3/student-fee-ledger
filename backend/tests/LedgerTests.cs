@@ -1487,12 +1487,140 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         var replayed = await replay.Content.ReadFromJsonAsync<OutboxDeadLetterResponse>();
         Assert.Equal(eventId, replayed!.Id);          // original id preserved
         Assert.Equal(0, replayed.Attempts);
+        Assert.Equal(1, replayed.ReplayCount);        // audit trail recorded
+        Assert.NotNull(replayed.LastReplayedAt);
 
         // The publisher picks it up again; the consumer inbox dedupe (same
         // MessageId) must prevent a second notification projection.
         await WaitForAsync(async () => await db.Outbox.Where(o => o.Id == eventId).Select(o => o.Published).SingleAsync());
         await Task.Delay(1500);
         Assert.Equal(1, await db.Notifications.CountAsync(n => n.EventId == eventId));
+    }
+
+    [Fact]
+    public async Task OutboxRecording_StalePublisherCannotOverwriteWinner()
+    {
+        // Simulates lease expiry + reclaim: publisher A stalls mid-publish,
+        // publisher B reclaims, publishes and records success; A's late
+        // failure must not un-publish the row or bump its attempts.
+        using var c = Client();
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+        var id = "o_stale_" + Guid.NewGuid().ToString("N")[..8];
+        db.Outbox.Add(new OutboxEvent
+        {
+            Id = id, Type = "Test", Payload = "{}", Published = false, Attempts = 0,
+            LeaseUntil = DateTime.UtcNow.AddMinutes(10),   // claimed by "B": background publisher skips
+            CreatedAt = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        Assert.True(await OutboxPublisher.RecordPublishedAsync(db, id));
+        var (attempts, dead) = await OutboxPublisher.RecordFailureAsync(db, id, "late failure from stale publisher");
+        Assert.Equal(-1, attempts);
+        Assert.False(dead);
+
+        var row = await db.Outbox.AsNoTracking().SingleAsync(o => o.Id == id);
+        Assert.True(row.Published);
+        Assert.Equal(0, row.Attempts);
+        Assert.Null(row.LastError);
+
+        // Failure recording is monotonic against live state, dead-letters once.
+        var id2 = "o_fail_" + Guid.NewGuid().ToString("N")[..8];
+        db.Outbox.Add(new OutboxEvent
+        {
+            Id = id2, Type = "Test", Payload = "{}", Published = false, Attempts = 0,
+            LeaseUntil = DateTime.UtcNow.AddMinutes(10), CreatedAt = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+        for (var i = 1; i <= 4; i++)
+        {
+            var (a, d) = await OutboxPublisher.RecordFailureAsync(db, id2, "boom");
+            Assert.Equal(i, a); Assert.False(d);
+        }
+        var (a5, d5) = await OutboxPublisher.RecordFailureAsync(db, id2, "boom");
+        Assert.Equal(5, a5); Assert.True(d5);
+        var (a6, d6) = await OutboxPublisher.RecordFailureAsync(db, id2, "boom again");
+        Assert.Equal(6, a6); Assert.False(d6);   // transition counted exactly once
+        Assert.NotNull((await db.Outbox.AsNoTracking().SingleAsync(o => o.Id == id2)).DeadLetteredAt);
+    }
+
+    [Fact]
+    public async Task OutboxDeadLetter_ConcurrentReplayOnlyOneWins()
+    {
+        using var c = Client();
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+        var id = "o_replay_" + Guid.NewGuid().ToString("N")[..8];
+        db.Outbox.Add(new OutboxEvent
+        {
+            Id = id, Type = "Test", Payload = "{}", Published = false, Attempts = 5,
+            LastError = "terminal", DeadLetteredAt = DateTime.UtcNow,
+            LeaseUntil = DateTime.UtcNow.AddMinutes(10),   // even an active lease must not corrupt replay
+            CreatedAt = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        var results = await Task.WhenAll(
+            c.PostAsync($"/ops/outbox/{id}/replay", null),
+            c.PostAsync($"/ops/outbox/{id}/replay", null));
+        Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.OK));
+        Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.Conflict));
+        var row = await db.Outbox.AsNoTracking().SingleAsync(o => o.Id == id);
+        Assert.Equal(1, row.ReplayCount);
+        Assert.Equal(0, row.Attempts);
+        Assert.Null(row.LeaseUntil);
+    }
+
+    [Fact]
+    public async Task OpsEndpoints_RequireTokenWhenConfigured()
+    {
+        var previous = Environment.GetEnvironmentVariable("OPS_TOKEN");
+        Environment.SetEnvironmentVariable("OPS_TOKEN", "test-ops-secret");
+        try
+        {
+            using var c = Client();
+            Assert.Equal(HttpStatusCode.Unauthorized, (await c.GetAsync("/ops/outbox/dead-letters")).StatusCode);
+            var wrong = new HttpRequestMessage(HttpMethod.Get, "/ops/outbox/dead-letters");
+            wrong.Headers.Add("X-Ops-Token", "wrong-token");
+            Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(wrong)).StatusCode);
+            var right = new HttpRequestMessage(HttpMethod.Get, "/ops/outbox/dead-letters");
+            right.Headers.Add("X-Ops-Token", "test-ops-secret");
+            Assert.Equal(HttpStatusCode.OK, (await c.SendAsync(right)).StatusCode);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OPS_TOKEN", previous);
+        }
+    }
+
+    [Fact]
+    public async Task PoisonMessagePassesThroughRetryQueueBeforeDeadLetter()
+    {
+        if (string.IsNullOrWhiteSpace(RabbitUrl)) return;
+        using var c = Client();   // ensures the host (and topology) is up
+        var id = "poison-retry-" + Guid.NewGuid().ToString("N");
+        var factory = new ConnectionFactory { Uri = new Uri(RabbitUrl!) };
+        using var conn = await factory.CreateConnectionAsync();
+        await using var ch = await conn.CreateChannelAsync();
+        var props = new BasicProperties
+        {
+            MessageId = id, Type = "PaymentReceived", ContentType = "application/json",
+            DeliveryMode = DeliveryModes.Persistent,
+        };
+        await ch.BasicPublishAsync("ledger.events", "payment.recorded", mandatory: true, props, Encoding.UTF8.GetBytes("not json"));
+
+        // The classic TTL retry queue must observably hold the message
+        // (passive declares only - consuming it would break the flow).
+        var deadline = DateTime.UtcNow.AddSeconds(25);
+        var sawRetry = false;
+        while (DateTime.UtcNow < deadline && !sawRetry)
+        {
+            var ok = await ch.QueueDeclarePassiveAsync("ledger.notifications.retry");
+            sawRetry = ok.MessageCount >= 1;
+            if (!sawRetry) await Task.Delay(100);
+        }
+        Assert.True(sawRetry, "poison message never appeared in the retry queue");
     }
 
     [Fact]
@@ -1566,7 +1694,8 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         DateTime ReceivedAt, bool IsReversed, string? ReversalReason, DateTime? ReversedAt);
     record HealthResp(string Status, string Database, string? Redis);
     record OutboxDeadLetterResponse(string Id, string Type, int Attempts, string? LastError,
-        DateTime CreatedAt, DateTime? DeadLetteredAt, bool Published);
+        DateTime CreatedAt, DateTime? DeadLetteredAt, bool Published,
+        int ReplayCount, DateTime? LastReplayedAt);
 }
 
 public class LedgerFixture

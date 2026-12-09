@@ -161,6 +161,8 @@ public class Notification
     public string Mobile { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
     public string Status { get; set; } = "Queued";   // Queued -> Sent | Failed (after max attempts)
+    /// <summary>Dispatch claim lease: while future, other dispatch runs skip this row.</summary>
+    public DateTime? ClaimUntil { get; set; }
     public int Attempts { get; set; }
     public string? LastError { get; set; }
     public DateTime? SentAt { get; set; }
@@ -188,6 +190,9 @@ public class OutboxEvent
     public DateTime? LeaseUntil { get; set; }
     /// <summary>Set when attempts are exhausted (terminal). Cleared by an operator replay.</summary>
     public DateTime? DeadLetteredAt { get; set; }
+    /// <summary>Operator replay audit: how many times this event was manually replayed.</summary>
+    public int ReplayCount { get; set; }
+    public DateTime? LastReplayedAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? PublishedAt { get; set; }
 }

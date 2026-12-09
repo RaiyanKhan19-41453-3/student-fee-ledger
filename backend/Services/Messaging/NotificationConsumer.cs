@@ -33,6 +33,9 @@ public sealed class NotificationConsumer(IServiceScopeFactory scopes, RabbitConn
             {
                 var conn = await rabbit.GetAsync(ct);
                 if (conn is null) { await Task.Delay(2000, ct); continue; }
+                // Redeclare on every new connection (fresh/replaced broker):
+                // consuming from a missing queue would just throw and loop.
+                await RabbitTopology.EnsureDeclaredAsync(conn, ct);
                 await using var ch = await conn.CreateChannelAsync(cancellationToken: ct);
                 // Separate confirm channel for retry/dead-letter publishing: the
                 // original message is acked only after the replacement publish is

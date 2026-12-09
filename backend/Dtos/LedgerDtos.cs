@@ -94,4 +94,5 @@ public record ErrorResponse(string Code, string Message);
 /// <summary>A terminally failed outbox event (attempts exhausted, never published).</summary>
 public record OutboxDeadLetterResponse(
     string Id, string Type, int Attempts, string? LastError,
-    DateTime CreatedAt, DateTime? DeadLetteredAt, bool Published);
+    DateTime CreatedAt, DateTime? DeadLetteredAt, bool Published,
+    int ReplayCount = 0, DateTime? LastReplayedAt = null);

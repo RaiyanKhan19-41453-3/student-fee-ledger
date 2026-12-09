@@ -22,7 +22,8 @@ public interface IOpsService
 public sealed class OutboxOpsService(LedgerDbContext db, ILogger<OutboxOpsService> logger) : IOpsService
 {
     static OutboxDeadLetterResponse Map(OutboxEvent o) =>
-        new(o.Id, o.Type, o.Attempts, o.LastError, o.CreatedAt, o.DeadLetteredAt, o.Published);
+        new(o.Id, o.Type, o.Attempts, o.LastError, o.CreatedAt, o.DeadLetteredAt, o.Published,
+            o.ReplayCount, o.LastReplayedAt);
 
     public async Task<List<OutboxDeadLetterResponse>> GetDeadLettersAsync()
     {
@@ -36,18 +37,31 @@ public sealed class OutboxOpsService(LedgerDbContext db, ILogger<OutboxOpsServic
 
     public async Task<OutboxDeadLetterResponse> ReplayAsync(string eventId)
     {
-        var ev = await db.Outbox.FirstOrDefaultAsync(o => o.Id == eventId)
-                 ?? throw new NotFoundException("Outbox event not found.");
-        if (ev.Published)
-            throw new ConflictException("ALREADY_PUBLISHED", "This outbox event was already published.");
-        if (ev.Attempts < 5)
+        // Atomic conditional reset: exactly one concurrent replay wins; the
+        // loser observes Attempts=0 and gets the same conflict a sequential
+        // second replay would. Also safe against a live lease: clearing it is
+        // an operator override, and the in-flight publisher records its outcome
+        // through conditional updates that cannot clobber this reset.
+        var updated = await db.Outbox
+            .Where(o => o.Id == eventId && !o.Published && o.Attempts >= 5)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(o => o.Attempts, 0)
+                .SetProperty(o => o.LastError, (string?)null)
+                .SetProperty(o => o.LeaseUntil, (DateTime?)null)
+                .SetProperty(o => o.DeadLetteredAt, (DateTime?)null)
+                .SetProperty(o => o.ReplayCount, o => o.ReplayCount + 1)
+                .SetProperty(o => o.LastReplayedAt, DateTime.UtcNow));
+        if (updated == 0)
+        {
+            var existing = await db.Outbox.AsNoTracking().FirstOrDefaultAsync(o => o.Id == eventId)
+                           ?? throw new NotFoundException("Outbox event not found.");
+            if (existing.Published)
+                throw new ConflictException("ALREADY_PUBLISHED", "This outbox event was already published.");
             throw new ConflictException("NOT_DEAD_LETTERED", "Only terminally failed (5 attempts) events can be replayed.");
-        ev.Attempts = 0;
-        ev.LastError = null;
-        ev.LeaseUntil = null;
-        ev.DeadLetteredAt = null;
-        await db.SaveChangesAsync();
-        logger.LogWarning("Outbox event {Id} ({Type}) manually replayed by an operator; attempts reset, id preserved", ev.Id, ev.Type);
+        }
+        var ev = await db.Outbox.AsNoTracking().SingleAsync(o => o.Id == eventId);
+        logger.LogWarning("Outbox event {Id} ({Type}) manually replayed by an operator; attempts reset, replay count {ReplayCount}, id preserved",
+            ev.Id, ev.Type, ev.ReplayCount);
         return Map(ev);
     }
 }
