@@ -64,6 +64,7 @@ services:
       retries: 20
 
   # Optional: docker compose --profile loadtest run --rm loadtest
+  # Mixed payments+reversals mode: append `node loadtest.js http://lb:8080 mixed` as the command.
   # Runs inside the Compose network, so it works on Docker Desktop too.
   loadtest:
     image: node:22.23.4-alpine

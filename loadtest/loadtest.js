@@ -56,6 +56,95 @@ async function api(path, opts = {}) {
     students.push(r.data.id);
   }
 
+  // Mixed mode (`node loadtest.js <base> mixed`): concurrent payments AND
+  // reversals with accounting the script verifies itself at the end:
+  //   A (40 students): 3x full-pay attempts each, then 2x reversal attempts
+  //     per created payment -> exactly one 201, one 409 per payment.
+  //   B (30 students): 400 then 600 partial payments.
+  //   C (30 students): overpay attempts only (all 422).
+  // Expected: 100 created (70000 collected), 140x422, 40 reversed (40000),
+  // net 30000, receipts 1..100 gapless despite reversals, dues A/C=1000 B=0.
+  if (process.argv[3] === 'mixed') {
+    const createdList = [];
+    let n422 = 0, other = 0;
+    const others = {};
+    const bump = (s) => { if (s === 422) n422++; else { other++; others[s] = (others[s] || 0) + 1; } };
+    const pay = (sid, amount) => api(`/students/${sid}/payments`, {
+      method: 'POST', headers: { 'X-Branch-Id': branchId }, body: { amount }
+    });
+    const pool = async (tasks, workers = 20) => {
+      let i = 0;
+      await Promise.all(Array.from({ length: workers }, async () => {
+        while (i < tasks.length) await tasks[i++]();
+      }));
+    };
+
+    const phase1 = [];
+    students.forEach((sid, idx) => {
+      if (idx < 40) {
+        for (let k = 0; k < 3; k++) phase1.push(async () => {
+          const r = await pay(sid, 1000);
+          if (r.status === 201) createdList.push({ id: r.data.id, student: sid, amount: 1000, receipt: r.data.receiptNo, group: 'A' });
+          else bump(r.status);
+        });
+      } else if (idx < 70) {
+        phase1.push(async () => {
+          for (const amount of [400, 600]) {
+            const r = await pay(sid, amount);
+            if (r.status === 201) createdList.push({ id: r.data.id, student: sid, amount, receipt: r.data.receiptNo, group: 'B' });
+            else bump(r.status);
+          }
+        });
+      } else {
+        for (let k = 0; k < 2; k++) phase1.push(async () => bump((await pay(sid, 1500)).status));
+      }
+    });
+    await pool(phase1);
+
+    let rev201 = 0, rev409 = 0, revOther = 0;
+    const createdA = createdList.filter(c => c.group === 'A');
+    const phase2 = createdA.flatMap(c => [0, 1].map(() => async () => {
+      const r = await api(`/payments/${c.id}/reversal`, { method: 'POST', body: { reason: 'Mixed load reversal' } });
+      if (r.status === 201) rev201++;
+      else if (r.status === 409) rev409++;
+      else revOther++;
+    }));
+    await pool(phase2);
+
+    const today = new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 10);
+    const report = await api(`/branches/${branchId}/collections?date=${today}`);
+    const seq = report.data.payments.map(p => Number(p.receiptNo.slice(2))).sort((a, b) => a - b);
+    const gaps = seq.length ? (seq[seq.length - 1] - seq[0] + 1) - seq.length : 0;
+    const dupes = seq.length - new Set(seq).size;
+
+    const list = await api('/students?search=019' + stamp);
+    const byId = new Map(list.data.map(s => [s.id, s]));
+    let dueMismatches = 0;
+    students.forEach((sid, idx) => {
+      const s = byId.get(sid);
+      const wantPaid = idx >= 40 && idx < 70 ? 1000 : 0;
+      if (!s || s.totalPaid !== wantPaid || s.due !== 1000 - wantPaid) dueMismatches++;
+    });
+
+    const collected = createdList.reduce((a, c) => a + c.amount, 0);
+    const summary = {
+      mode: 'mixed', branchCode: code, students: students.length,
+      paymentAttempts: 240, created: createdList.length, rejected422: n422, other, otherCodes: others,
+      reversalAttempts: createdA.length * 2, reversed201: rev201, reversed409: rev409, reversalOther: revOther,
+      expectedCollected: collected, reportCollected: report.data.totalCollected,
+      expectedReversed: rev201 * 1000, reportReversed: report.data.totalReversed, reportNet: report.data.net,
+      receiptsChecked: seq.length, gaps, duplicates: dupes, dueMismatches,
+      wallSeconds: ((Date.now() - t0) / 1000).toFixed(1),
+    };
+    console.log(JSON.stringify(summary, null, 2));
+    const ok = summary.other === 0 && revOther === 0 && rev201 === 40 && rev409 === 40
+      && report.data.totalCollected === collected && report.data.totalReversed === rev201 * 1000
+      && report.data.net === collected - rev201 * 1000
+      && gaps === 0 && dupes === 0 && dueMismatches === 0 && createdList.length === 100;
+    if (!ok) throw new Error('mixed load invariants violated: ' + JSON.stringify(summary));
+    return;
+  }
+
   // 1000 payment attempts of the FULL due (1000) through a concurrent worker
   // pool (10 attempts per student) - exactly one per student can succeed.
   let created = 0, rejected = 0, other = 0;
