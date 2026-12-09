@@ -53,11 +53,23 @@ public sealed class MaintenanceJobs(LedgerDbContext db, INotificationSender send
     [AutomaticRetry(Attempts = 3)]
     public async Task DispatchNotifications(CancellationToken ct = default)
     {
+        // Claim first (10-minute lease, committed before any send): if this run
+        // dies or a second dispatch starts after the 300s distributed-lock
+        // timeout, claimed rows are skipped until the lease expires instead of
+        // being sent twice concurrently. Each outcome is then committed
+        // per-item (with CancellationToken.None - recording a result must not
+        // be lost because the job token fired), so a crash re-sends at most
+        // the single in-flight message, with the same provider idempotency key.
+        var now = DateTime.UtcNow;
         var pending = await db.Notifications
-            .Where(n => n.Status == "Queued")
+            .Where(n => n.Status == "Queued" && (n.ClaimUntil == null || n.ClaimUntil < now))
             .OrderBy(n => n.CreatedAt)
             .Take(50)
             .ToListAsync(ct);
+        if (pending.Count == 0) return;
+        foreach (var n in pending) n.ClaimUntil = now.AddMinutes(10);
+        await db.SaveChangesAsync(ct);
+
         foreach (var n in pending)
         {
             if (ct.IsCancellationRequested) break;
@@ -67,6 +79,7 @@ public sealed class MaintenanceJobs(LedgerDbContext db, INotificationSender send
                 n.Status = "Sent";
                 n.SentAt = DateTime.UtcNow;
                 n.LastError = null;
+                n.ClaimUntil = null;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -76,6 +89,7 @@ public sealed class MaintenanceJobs(LedgerDbContext db, INotificationSender send
             {
                 n.Attempts++;
                 n.LastError = ex.Message.Length > 500 ? ex.Message[..500] : ex.Message;
+                n.ClaimUntil = null;   // failed attempts retry promptly next run
                 if (n.Attempts >= 5)
                 {
                     n.Status = "Failed";
@@ -86,8 +100,20 @@ public sealed class MaintenanceJobs(LedgerDbContext db, INotificationSender send
                     logger.LogWarning(ex, "Notification {Id} attempt {Attempts} failed; will retry", n.Id, n.Attempts);
                 }
             }
+            // Per-item commit, deliberately not cancellable and outside the
+            // try above: a database failure here fails the *job* (Hangfire
+            // retry), it is not miscounted as a provider failure.
+            await db.SaveChangesAsync(CancellationToken.None);
         }
-        if (pending.Count > 0) await db.SaveChangesAsync(ct);
+
+        // Release claims of anything not attempted (cancellation break):
+        // clear the lease so the next run can take it immediately.
+        var unclaimed = pending.Where(n => n.Status == "Queued" && n.ClaimUntil != null).ToList();
+        if (unclaimed.Count > 0)
+        {
+            foreach (var n in unclaimed) n.ClaimUntil = null;
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
     }
 
     [DisableConcurrentExecution(timeoutInSeconds: 300)]

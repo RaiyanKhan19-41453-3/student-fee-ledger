@@ -177,6 +177,73 @@ public class NotificationDispatchUnitTests
         db.Dispose();
     }
 
+    sealed class FlakySender(CancellationTokenSource? cancelOnSecondCall) : INotificationSender
+    {
+        public int Calls;
+        public Task SendAsync(Notification n, CancellationToken ct = default)
+        {
+            Calls++;
+            if (Calls == 2)
+            {
+                cancelOnSecondCall?.Cancel();
+                throw new OperationCanceledException();
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    static LedgerDbContext NotificationDb(params Notification[] seed)
+    {
+        var db = new LedgerDbContext(new DbContextOptionsBuilder<LedgerDbContext>()
+            .UseInMemoryDatabase("notify-claim-" + Guid.NewGuid().ToString("N")).Options);
+        db.Notifications.AddRange(seed);
+        db.SaveChanges();
+        db.ChangeTracker.Clear();
+        return db;
+    }
+
+    [Fact]
+    public async Task ClaimedNotification_IsSkippedByDispatch()
+    {
+        var db = NotificationDb(new Notification
+        {
+            Id = "nt-claimed", EventId = "ev-claimed", Mobile = "017", Message = "hi",
+            ClaimUntil = DateTime.UtcNow.AddMinutes(10),
+        });
+        var sender = new FlakySender(null);
+        var jobs = new MaintenanceJobs(db, sender, new Mock<ILogger<MaintenanceJobs>>().Object);
+
+        await jobs.DispatchNotifications();
+
+        Assert.Equal(0, sender.Calls);
+        Assert.Equal("Queued", (await db.Notifications.AsNoTracking().SingleAsync()).Status);
+        db.Dispose();
+    }
+
+    [Fact]
+    public async Task PerItemCommit_SurvivesCancellationOfLaterItem()
+    {
+        // Crash-after-send window: item 1 succeeds and must be committed Sent
+        // even though item 2's send is cancelled mid-flight. Item 2 must not
+        // count an attempt and its claim must be released for the next run.
+        var db = NotificationDb(
+            new Notification { Id = "nt-1", EventId = "ev-1", Mobile = "017", Message = "one", CreatedAt = DateTime.UtcNow.AddMinutes(-1) },
+            new Notification { Id = "nt-2", EventId = "ev-2", Mobile = "017", Message = "two", CreatedAt = DateTime.UtcNow });
+        using var src = new CancellationTokenSource();
+        var sender = new FlakySender(src);
+        var jobs = new MaintenanceJobs(db, sender, new Mock<ILogger<MaintenanceJobs>>().Object);
+
+        await jobs.DispatchNotifications(src.Token);
+
+        var rows = await db.Notifications.AsNoTracking().OrderBy(n => n.Id).ToListAsync();
+        Assert.Equal("Sent", rows[0].Status);
+        Assert.NotNull(rows[0].SentAt);
+        Assert.Equal("Queued", rows[1].Status);
+        Assert.Equal(0, rows[1].Attempts);
+        Assert.Null(rows[1].ClaimUntil);
+        db.Dispose();
+    }
+
     [Fact]
     public async Task ReceiptIntegrityMismatch_IncrementsMetric()
     {

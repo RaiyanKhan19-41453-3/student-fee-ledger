@@ -1,3 +1,6 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using Ledger.Dtos;
 using Ledger.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -5,8 +8,31 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ledger.Controllers;
 
 [ApiController]
-public sealed class LedgerController(ILedgerService svc, IOpsService ops) : ControllerBase
+public sealed class LedgerController(ILedgerService svc, IOpsService ops, IConfiguration config) : ControllerBase
 {
+    // Ops endpoints are not part of the no-login cashier workflow: when OPS_TOKEN
+    // (or Ops:Token) is configured, require it via X-Ops-Token (constant-time
+    // compare over hashes); when unset, loopback only - the same posture as the
+    // Hangfire dashboard. In Compose the caller arrives via the balancer (not
+    // loopback), so set OPS_TOKEN for any non-local use.
+    bool OpsAuthorized()
+    {
+        var token = Environment.GetEnvironmentVariable("OPS_TOKEN") ?? config["Ops:Token"];
+        if (!string.IsNullOrWhiteSpace(token))
+        {
+            var supplied = Request.Headers["X-Ops-Token"].FirstOrDefault();
+            if (string.IsNullOrEmpty(supplied)) return false;
+            var a = SHA256.HashData(Encoding.UTF8.GetBytes(token));
+            var b = SHA256.HashData(Encoding.UTF8.GetBytes(supplied));
+            return CryptographicOperations.FixedTimeEquals(a, b);
+        }
+        var remote = HttpContext.Connection.RemoteIpAddress;
+        return remote is null || IPAddress.IsLoopback(remote);
+    }
+
+    IActionResult? OpsDenied() => OpsAuthorized()
+        ? null
+        : Unauthorized(new { error = "UNAUTHORIZED", message = "Ops endpoints require the X-Ops-Token header (OPS_TOKEN) or a loopback connection." });
     // Optional paging: both parameters or neither, page >= 1, pageSize 1..200.
     static bool BadPaging(int? page, int? pageSize) =>
         page.HasValue != pageSize.HasValue || page is < 1 || pageSize is < 1 or > 200;
@@ -117,8 +143,8 @@ public sealed class LedgerController(ILedgerService svc, IOpsService ops) : Cont
 
     // ops: terminal outbox failures (visibility + controlled replay, id preserved)
     [HttpGet("/ops/outbox/dead-letters")]
-    public async Task<IActionResult> DeadLetters() => Ok(await ops.GetDeadLettersAsync());
+    public async Task<IActionResult> DeadLetters() => OpsDenied() ?? Ok(await ops.GetDeadLettersAsync());
 
     [HttpPost("/ops/outbox/{eventId}/replay")]
-    public async Task<IActionResult> ReplayOutbox(string eventId) => Ok(await ops.ReplayAsync(eventId));
+    public async Task<IActionResult> ReplayOutbox(string eventId) => OpsDenied() ?? Ok(await ops.ReplayAsync(eventId));
 }
