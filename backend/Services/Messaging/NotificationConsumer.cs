@@ -115,7 +115,7 @@ public sealed class NotificationConsumer(IServiceScopeFactory scopes, RabbitConn
 
         db.Notifications.Add(new Notification
         {
-            Id = "nt_" + Guid.NewGuid().ToString("N")[..12],
+            Id = "nt_" + Guid.NewGuid().ToString("N"),
             EventId = eventId,
             Mobile = enrollment.Mobile,
             Message = message,

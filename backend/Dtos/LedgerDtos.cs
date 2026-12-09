@@ -4,25 +4,27 @@ namespace Ledger.Dtos;
 
 public record CreateBranchRequest(
     [Required, StringLength(2, MinimumLength = 2)] string Code,
-    [Required, StringLength(150, MinimumLength = 2)] string Name);
+    [Required, StringLength(150, MinimumLength = 1)] string Name);
 
 public record BranchResponse(string Id, string Code, string Name);
 
-public record CourseInput([Required, StringLength(150, MinimumLength = 2)] string Name,
-                          [Range(1, 100000000)] long FeeAmount);
+public record CourseInput([Required, StringLength(150, MinimumLength = 1)] string Name,
+                          // No invented cap: a free course (0) or a very large fee must not
+                          // fail validation the brief never specified.
+                          [Range(typeof(long), "0", "9223372036854775807")] long FeeAmount);
 
-public record CreateProgramRequest([Required, StringLength(200, MinimumLength = 2)] string Name,
+public record CreateProgramRequest([Required, StringLength(200, MinimumLength = 1)] string Name,
                                    [Required, MinLength(1)] List<CourseInput> Courses);
 
 public record CourseResponse(string Id, string Name, long FeeAmount, DateTime UpdatedAt);
 
 public record ProgramResponse(string Id, string Name, List<CourseResponse> Courses);
 
-public record UpdateCourseFeeRequest([Range(1, 100000000)] long FeeAmount);
+public record UpdateCourseFeeRequest([Range(typeof(long), "0", "9223372036854775807")] long FeeAmount);
 
 public record CreateEnrollmentRequest(
-    [Required, StringLength(150, MinimumLength = 2)] string StudentName,
-    [Required, StringLength(20, MinimumLength = 5)] string Mobile,
+    [Required, StringLength(150, MinimumLength = 1)] string StudentName,
+    [Required, StringLength(20, MinimumLength = 1)] string Mobile,
     [Required] string BranchId,
     [Required] string ProgramId,
     [Required, MinLength(1)] List<string> CourseIds,

@@ -28,7 +28,7 @@ public record PaymentResult(PaymentResponse Payment, bool Replayed);
 public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogger<LedgerService> logger)
     : ILedgerService
 {
-    static string NewId(string p) => p + Guid.NewGuid().ToString("N")[0..12].ToLowerInvariant();
+    static string NewId(string p) => p + Guid.NewGuid().ToString("N");
 
     // Bangladesh is permanently UTC+6 (no DST) - fixed offset, no tzdata dependency.
     static readonly TimeSpan DhakaOffset = TimeSpan.FromHours(6);
@@ -86,6 +86,8 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
         // which would break the "10 numeric digits" receipt rule.
         if (req.Code.Length != 2 || !req.Code.All(ch => ch is >= '0' and <= '9'))
             throw new ValidationException("Branch code must be exactly 2 ASCII digits.");
+        if (string.IsNullOrWhiteSpace(req.Name))
+            throw new ValidationException("Branch name is required.");
         if (await db.Branches.AnyAsync(b => b.Code == req.Code))
             throw new ConflictException("DUPLICATE_CODE", "A branch with this code already exists.");
         var b = new Branch { Id = NewId("b_"), Code = req.Code, Name = req.Name.Trim() };
@@ -110,10 +112,12 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
 
     public async Task<ProgramResponse> CreateProgramAsync(CreateProgramRequest req)
     {
+        if (string.IsNullOrWhiteSpace(req.Name))
+            throw new ValidationException("Program name is required.");
         if (await db.Programs.AnyAsync(p => p.Name == req.Name.Trim()))
             throw new ConflictException("DUPLICATE_PROGRAM", "A program with this name already exists.");
         // JSON can carry null list elements even though the type is non-nullable.
-        if (req.Courses.Any(c => c is null))
+        if (req.Courses is null || req.Courses.Count == 0 || req.Courses.Any(c => c is null || string.IsNullOrWhiteSpace(c.Name)))
             throw new ValidationException("Each course must have a name and a fee.");
         var courseNames = req.Courses.Select(c => c.Name.Trim()).ToList();
         if (courseNames.Count != courseNames.Distinct(StringComparer.OrdinalIgnoreCase).Count())
@@ -177,8 +181,10 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
 
         if (!await db.Branches.AnyAsync(b => b.Id == req.BranchId)) throw new NotFoundException("Branch not found.");
 
-        var studentName = req.StudentName.Trim();
-        var mobile = req.Mobile.Trim();
+        var studentName = req.StudentName?.Trim() ?? "";
+        var mobile = req.Mobile?.Trim() ?? "";
+        if (studentName.Length == 0 || mobile.Length == 0)
+            throw new ValidationException("Student name and mobile are required.");
 
         Enrollment e;
         for (var attempt = 0; ; attempt++)
@@ -227,8 +233,11 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             }
             break;
         }
-        await cache.InvalidateStudentAsync(e.Id);
-        return ToResponse(e, 0);   // a brand-new enrollment has no payments
+        // The Branch navigation is not loaded on this path; fill the name explicitly
+        // so the create response matches GET /students/{id} instead of returning "".
+        var branchName = await db.Branches.AsNoTracking()
+            .Where(b => b.Id == e.BranchId).Select(b => b.Name).FirstOrDefaultAsync() ?? "";
+        return ToResponse(e, 0) with { BranchName = branchName };   // a brand-new enrollment has no payments
     }
 
     public async Task<(List<StudentSummaryResponse> Items, int Total)> GetStudentsAsync(
@@ -323,6 +332,11 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
                 $"SELECT * FROM \"Enrollments\" WHERE \"Id\" = {studentId} FOR UPDATE").FirstOrDefaultAsync();
             if (locked is null) { await tx.RollbackAsync(); throw new NotFoundException("Student not found."); }
 
+            // The brief does not fix how a payment's branch is conveyed. The UI always
+            // sends its selected branch (header or body); when a caller sends neither,
+            // fall back to the enrollment branch instead of failing the payment.
+            branchId = string.IsNullOrWhiteSpace(branchId) ? locked.BranchId : branchId.Trim();
+
             // A retried request with the same key returns the original payment.
             if (idempotencyKey is not null)
             {
@@ -388,7 +402,6 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             }
             await tx.CommitAsync();
 
-            await cache.InvalidateStudentAsync(studentId);
             LedgerMetrics.Payments.Add(1);
             LedgerMetrics.Receipts.Add(1);
             logger.LogInformation("Payment {Receipt} {Amount} for {Student}", payment.ReceiptNo, payment.Amount, studentId);
@@ -464,7 +477,6 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             await db.SaveChangesAsync();
             await tx.CommitAsync();
 
-            await cache.InvalidateStudentAsync(payment.EnrollmentId);
             LedgerMetrics.Reversals.Add(1);
             return new ReversalResponse(r.Id, r.PaymentId, reason, r.ReversedAt);
         }

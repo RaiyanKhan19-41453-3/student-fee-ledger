@@ -11,7 +11,6 @@ public interface ICacheService
     Task<(string Version, List<ProgramResponse>? Value)> GetProgramsAsync();
     Task SetProgramsAsync(string version, List<ProgramResponse> value);
     Task InvalidateSetupAsync();
-    Task InvalidateStudentAsync(string studentId);
     Task<bool> PingAsync();
 }
 
@@ -157,5 +156,4 @@ public sealed class CacheService : ICacheService
         await BumpAsync("branches");
         await BumpAsync("programs");
     }
-    public Task InvalidateStudentAsync(string id) => Task.CompletedTask; // student details are always read from DB
 }

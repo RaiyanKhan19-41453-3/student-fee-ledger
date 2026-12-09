@@ -83,7 +83,7 @@ public class MoneyUnitTests
     public async Task EnrollmentUsesHalfUpWholeTakaDiscountAndSnapshotsFees(
         decimal discount, decimal fee, long expectedDiscount)
     {
-        var svc = Service(out var db, out var cache);
+        var svc = Service(out var db, out _);
         var courseCount = fee == 1000 ? 1 : 2;
         var ids = courseCount == 1 ? new[] { "co1" } : new[] { "co1", "co2" };
 
@@ -94,7 +94,7 @@ public class MoneyUnitTests
         Assert.Equal((long)fee - expectedDiscount, result.TotalPayable);
         Assert.Equal((long)fee, result.Courses.Sum(c => c.FeeAmount));
         Assert.Equal(courseCount, result.Courses.Count);
-        cache.Verify(x => x.InvalidateStudentAsync(result.Id), Times.Once);
+        Assert.Equal("Dhaka", result.BranchName);   // create response must not blank the branch
         db.Dispose();
     }
 

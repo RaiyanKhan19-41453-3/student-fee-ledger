@@ -619,6 +619,73 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
     }
 
     [Fact]
+    public async Task PaymentWithoutAnyBranch_UsesTheEnrollmentBranch()
+    {
+        using var c = Client();
+        var code = NextCode();
+        var br = await c.PostAsJsonAsync("/branches", new { code, name = "Fallback Branch" });
+        Assert.Equal(HttpStatusCode.Created, br.StatusCode);
+        var b = (await br.Content.ReadFromJsonAsync<BranchResp>())!.Id;
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+
+        // Neither header nor body branch: attributed to the enrollment branch.
+        var r = await c.PostAsJsonAsync($"/students/{sid}/payments", new { amount = 100 });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var pay = (await r.Content.ReadFromJsonAsync<PaymentResp>())!;
+        Assert.Equal(b, pay.BranchId);
+        Assert.StartsWith(code, pay.ReceiptNo);
+    }
+
+    [Fact]
+    public async Task EnrollmentCreateResponse_IncludesBranchName()
+    {
+        using var c = Client();
+        var br = await c.PostAsJsonAsync("/branches", new { code = NextCode(), name = "Named Branch" });
+        var b = (await br.Content.ReadFromJsonAsync<BranchResp>())!.Id;
+        var (p, c1, _) = await NewProgramAsync(c);
+
+        var r = await c.PostAsJsonAsync("/students", new
+        {
+            studentName = "Branch Name Check", mobile = "017" + Random.Shared.Next(10000000, 99999999),
+            branchId = b, programId = p, courseIds = new[] { c1 }, discountPercent = 0
+        });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        Assert.Equal("Named Branch", (await r.Content.ReadFromJsonAsync<EnrollResp>())!.BranchName);
+    }
+
+    [Fact]
+    public async Task BriefSilentShortInputsAndExtremeCourseFees_AreAccepted()
+    {
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+
+        // Zero fee and a fee above the old invented 100M cap are both legitimate input.
+        var pr = await c.PostAsJsonAsync("/programs", new
+        {
+            name = "Extreme Fees " + Guid.NewGuid().ToString("N")[..8],
+            courses = new[]
+            {
+                new { name = "Free", feeAmount = 0 },
+                new { name = "Pricey", feeAmount = 200_000_000 }
+            }
+        });
+        Assert.Equal(HttpStatusCode.Created, pr.StatusCode);
+        var prog = (await pr.Content.ReadFromJsonAsync<ProgramResp>())!;
+
+        // One-character name and a short mobile: the brief sets no minimum lengths.
+        var r = await c.PostAsJsonAsync("/students", new
+        {
+            studentName = "A", mobile = "123",
+            branchId = b, programId = prog.Id,
+            courseIds = prog.Courses.Select(x => x.Id).ToArray(), discountPercent = 0
+        });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var enrolled = (await r.Content.ReadFromJsonAsync<EnrollResp>())!;
+        Assert.Equal(200_000_000, enrolled.TotalPayable);
+    }
+
+    [Fact]
     public async Task PaymentAboveTheOldCapReturns422()
     {
         using var c = Client();
@@ -1231,7 +1298,7 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
     record CourseResp(string Id, string Name, long FeeAmount);
     record ProgramResp(string Id, string Name, List<CourseResp> Courses);
     record EnrollmentCourseResp(string CourseId, string CourseName, long FeeAmount);
-    record EnrollResp(string Id, string StudentName, long TotalPayable);
+    record EnrollResp(string Id, string StudentName, string BranchName, long TotalPayable);
     record StudentSummary(string Id, string StudentName, string Mobile, string ProgramName,
         long TotalPayable, long TotalPaid, long Due);
     record Envelope(EnrollmentFull Enrollment, List<PaymentResp> Payments, List<ReversalResp> Reversals);
