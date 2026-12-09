@@ -140,7 +140,7 @@ Still required before a real go-live: authentication/roles (the brief forbids a 
 
 ## Tests
 
-70 backend tests - 56 xUnit integration tests against a real PostgreSQL plus 14 unit cases
+76 backend tests - 60 xUnit integration tests against a real PostgreSQL plus 16 unit cases
 (mocked cache/logger with Moq, in-memory DbContext, connection-string parsing). Integration coverage: discount rounding, fee snapshot immutability,
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
@@ -282,7 +282,7 @@ backend/
   Models/       Student, Branch, Counter, TrainingProgram, Course, Enrollment, Payment, Reversal, OutboxEvent, InboxEvent, Notification
   Dtos/         request/response records
   Middleware/   exception handling, request logging
-  tests/        56 integration + 14 unit cases
+  tests/        60 integration + 16 unit cases
 frontend/
   src/
     lib/          typed api client, domain types, Dhaka time, money/discount, program draft (+ unit tests)

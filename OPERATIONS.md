@@ -53,7 +53,7 @@ BACKUP_DIR=/mnt/backups scripts/backup.sh
 scripts/restore.sh backups/ledger-20261207T000000Z.dump
 ```
 
-The script stops the backend, runs `pg_restore --clean --if-exists`, then starts it again.
+The script verifies the dump with `pg_restore --list` **before** stopping anything (a corrupt dump aborts with the backend untouched), stops the backend, runs `pg_restore --clean --if-exists --exit-on-error`, then starts it again; if the restore itself fails, the backend is restarted by trap and the script exits non-zero - treat that as an incident (the database may be partially restored). `scripts/backup.sh` likewise writes to a temp file, verifies it with `pg_restore --list`, and only then moves it into place, so a failed backup never leaves a plausible-looking corrupt dump. Both behaviours were drilled on the final schema (corrupt-dump abort, then a full restore with identical payment counts).
 **Rehearse this on a staging copy regularly**; an untested backup is not a backup.
 
 ## 4. Monitoring and alerts
@@ -116,7 +116,8 @@ This assignment ships Docker Compose only. A team deploying to Kubernetes on AWS
 - Dead letters are kept for inspection. Inspect before replaying, and replay deliberately (republish with the same MessageId; the inbox will ignore anything already processed).
 - Alert on: outbox backlog growth, dead queue depth above zero, consumer down, repeated `x-retry` exhaustion.
 - RabbitMQ down: payments still work (outbox rows accumulate) and publishing resumes automatically. Nothing financial is lost.
-- Terminal outbox failures (5 attempts exhausted) are **not** silently abandoned: they stay in the table with `Attempts`, `LastError` and `DeadLetteredAt`, are listed at `GET /ops/outbox/dead-letters`, counted by `ledger_outbox_deadlettered_total` (alert `LedgerOutboxDeadLettered`), and are replayed deliberately with `POST /ops/outbox/{eventId}/replay` (original id preserved, so inbox dedupe still applies). They are excluded from the published-row retention purge until replayed and published.
+- Terminal outbox failures (5 attempts exhausted) are **not** silently abandoned: they stay in the table with `Attempts`, `LastError` and `DeadLetteredAt`, are listed at `GET /ops/outbox/dead-letters`, counted by `ledger_outbox_deadlettered_total` (alert `LedgerOutboxDeadLettered`), and are replayed deliberately with `POST /ops/outbox/{eventId}/replay` (original id preserved, so inbox dedupe still applies; each replay increments `ReplayCount`/`LastReplayedAt`). They are excluded from the published-row retention purge until replayed and published. Both ops endpoints require the `X-Ops-Token` header when `OPS_TOKEN` is configured (loopback-only when it is not) - set it for any deployment reachable beyond localhost.
+- The retry queue is a classic durable queue using per-message TTL with dead-lettering back to `ledger.events` (routing key `notification`); only the head message's expiry is evaluated first, so backoff timing is approximate under backlog. The notification and dead queues are quorum queues with their own dead-letter routing to `ledger.dlx`. Consumer retry/dead-letter publishes are publisher-confirmed and mandatory, and the original is acked only after the replacement is confirmed; a crash in that window can duplicate a retry copy (bounded by the retry counter, deduped once projection succeeds).
 
 ### Production RabbitMQ topology (the Compose broker is NOT HA)
 
