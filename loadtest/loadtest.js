@@ -29,7 +29,7 @@ async function api(path, opts = {}) {
   // 00-99 range keeps many repeat runs possible before codes exhaust.
   let br, code = Number(suffix) % 100;
   for (let attempt = 0; attempt < 100; attempt++, code = code >= 99 ? 0 : code + 1) {
-    br = await api('/branches', { method: 'POST', body: { code: String(code), name: `Load Branch ${stamp}-${attempt}` } });
+    br = await api('/branches', { method: 'POST', body: { code: String(code).padStart(2, '0'), name: `Load Branch ${stamp}-${attempt}` } });
     if (br.status === 201) break;
     if (br.status !== 409) throw new Error('branch failed ' + JSON.stringify(br));
   }
