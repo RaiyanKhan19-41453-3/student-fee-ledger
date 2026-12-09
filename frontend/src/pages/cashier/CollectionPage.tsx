@@ -17,7 +17,8 @@ export default function CollectionPage() {
   const { branch } = useLedger()
   const navigate = useNavigate()
   const [date, setDate] = useState(dhakaToday())
-  const [loaded, setLoaded] = useState(false)
+  // The report is the point of the page: load it as soon as a branch is known.
+  const [loaded, setLoaded] = useState(true)
   const [duesLoaded, setDuesLoaded] = useState(false)
   const [reprint, setReprint] = useState('')
   const [paymentsPage, setPaymentsPage] = useState(1)

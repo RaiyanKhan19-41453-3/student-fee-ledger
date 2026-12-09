@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Alert, Badge, Button, Group, Paper, Skeleton, Stack, Table, TextInput } from '@mantine/core'
 import { IconSearch, IconUsers } from '@tabler/icons-react'
@@ -15,8 +15,14 @@ export default function StudentsPage() {
   const navigate = useNavigate()
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
+  // Debounce typing: one request per pause, not one per keystroke.
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(search), 250)
+    return () => clearTimeout(t)
+  }, [search])
   // Server-side paging: the API slices and reports the total.
-  const studentsQ = useStudents(search, page, PAGE_SIZE)
+  const studentsQ = useStudents(query, page, PAGE_SIZE)
   const students = studentsQ.data?.items ?? []
   const total = studentsQ.data?.total ?? 0
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))

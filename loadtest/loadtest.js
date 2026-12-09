@@ -25,9 +25,10 @@ async function api(path, opts = {}) {
   const suffix = stamp.slice(-6);
 
   // 1 branch with a 2-digit code; codes are unique, so retry on collision
-  // with an earlier run instead of failing the whole load test.
-  let br, code = 10 + (Number(suffix) % 80);
-  for (let attempt = 0; attempt < 80; attempt++, code = code >= 89 ? 10 : code + 1) {
+  // with an earlier run instead of failing the whole load test. The full
+  // 00-99 range keeps many repeat runs possible before codes exhaust.
+  let br, code = Number(suffix) % 100;
+  for (let attempt = 0; attempt < 100; attempt++, code = code >= 99 ? 0 : code + 1) {
     br = await api('/branches', { method: 'POST', body: { code: String(code), name: `Load Branch ${stamp}-${attempt}` } });
     if (br.status === 201) break;
     if (br.status !== 409) throw new Error('branch failed ' + JSON.stringify(br));
