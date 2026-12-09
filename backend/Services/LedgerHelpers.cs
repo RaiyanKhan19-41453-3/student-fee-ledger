@@ -47,7 +47,9 @@ public static class LedgerHelpers
             e.ProgramId, e.TrainingProgram?.Name ?? "", e.DiscountPercent,
             e.TotalFee, e.DiscountAmount, e.TotalPayable, paid,
             e.TotalPayable - paid, e.CreatedAt,
-            e.Courses.Select(c => new EnrollmentCourseResponse(c.CourseId, c.CourseName, c.FeeAmount)).ToList());
+            // Deterministic order: EF collection order is unspecified, so sort explicitly.
+            e.Courses.OrderBy(c => c.CourseName, StringComparer.Ordinal).ThenBy(c => c.CourseId, StringComparer.Ordinal)
+                .Select(c => new EnrollmentCourseResponse(c.CourseId, c.CourseName, c.FeeAmount)).ToList());
     }
 
     public static Task OutboxAsync(this LedgerDbContext db, string type, object payload, string? correlationId = null)

@@ -15,7 +15,7 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
   rounded total, split across courses with largest-remainder so the rows add back exactly. It is
   never persisted and never used for due.
 - **Duplicate course IDs in one admission are removed**, so nobody is charged twice.
-- **No invented minima or fee caps.** Names and mobiles only need to be non-empty; a course fee may be 0 (free) or very large. The one strict format is the branch code (exactly 2 ASCII digits), because the 10-digit receipt format depends on it.
+- **Deliberate limits only.** Money and identity fields have no invented minima or fee caps: names/mobiles only need to be non-empty and a course fee may be 0 (free) or very large. The limits that do exist are format- or storage-driven: branch code exactly 2 ASCII digits (the 10-digit receipt format depends on it), column-size maxima (names 150, mobile 20, program 200, reversal reason 300 with a 2-character trimmed minimum so a reversal always has a real reason), program names globally unique and course names unique within a program (admin identities - duplicates are a 409/400, never a silent merge), and `receivedAt` must carry a timezone (the UI interprets the cashier's entry as Dhaka wall-clock; the API refuses naive timestamps rather than guessing the server's timezone).
 - **JSON numbers are strict.** Quoted numbers (`"100"` for an amount) are rejected rather than coerced by the web defaults. Amounts are exact int64 on the API; the React UI holds JS numbers, which are exact up to 2^53-1 - many orders of magnitude beyond any real fee - so UI display is never the limiting factor in practice.
 
 ## Student identity

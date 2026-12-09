@@ -52,7 +52,14 @@ export default function StudentDetailsPage() {
       setNotice('Payment recorded.')
       refresh()
     },
-    onError: e => setErr(friendlyMessage(e)),
+    onError: e => {
+      // A definitive 4xx means the server recorded nothing, so the next attempt
+      // (possibly edited) is a new intent and gets a fresh key. Network/5xx
+      // failures stay ambiguous and keep the key, so a retry replays the
+      // original payment instead of double-charging.
+      if (e instanceof ApiError && e.status !== undefined && e.status < 500) paymentKey.current = null
+      setErr(friendlyMessage(e))
+    },
   })
 
   const reverse = useGuardedMutation<Reversal, { paymentId: string; reason: string }>({

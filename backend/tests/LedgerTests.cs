@@ -132,6 +132,8 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         Assert.Equal(3000, detail!.Enrollment.TotalFee);
         Assert.Equal(750, detail.Enrollment.DiscountAmount);
         Assert.Equal(2250, detail.Enrollment.TotalPayable);
+        // Deterministic course order (alphabetical), not EF collection order.
+        Assert.Equal(new[] { "Backend", "Frontend" }, detail.Enrollment.Courses.Select(x => x.CourseName));
 
         // change course fee - old enrollment must not change
         var patch = await c.PatchAsJsonAsync($"/courses/{c1}", new { feeAmount = 9999 });

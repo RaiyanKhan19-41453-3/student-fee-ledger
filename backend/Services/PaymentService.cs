@@ -122,7 +122,7 @@ public sealed class PaymentService(LedgerDbContext db, IHubContext<LedgerHub> hu
         }
         catch (Exception)
         {
-            try { await tx.RollbackAsync(); } catch { }
+            try { await tx.RollbackAsync(); } catch (Exception rollbackEx) { logger.LogDebug(rollbackEx, "Rollback after a failed payment/reversal also failed"); }
             throw;
         }
     }
@@ -206,7 +206,7 @@ public sealed class PaymentService(LedgerDbContext db, IHubContext<LedgerHub> hu
         }
         catch (Exception)
         {
-            try { await tx.RollbackAsync(); } catch { }
+            try { await tx.RollbackAsync(); } catch (Exception rollbackEx) { logger.LogDebug(rollbackEx, "Rollback after a failed payment/reversal also failed"); }
             throw;
         }
     }
