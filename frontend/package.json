@@ -12,6 +12,7 @@
   "dependencies": {
     "@mantine/core": "7.17.8",
     "@mantine/hooks": "7.17.8",
+    "@microsoft/signalr": "^10.0.11",
     "@tabler/icons-react": "^3.52.0",
     "@tanstack/react-query": "^5.108.6",
     "react": "^18.3.1",

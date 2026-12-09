@@ -116,7 +116,14 @@ This assignment ships Docker Compose only. A team deploying to Kubernetes on AWS
 - Alert on: outbox backlog growth, dead queue depth above zero, consumer down, repeated `x-retry` exhaustion.
 - RabbitMQ down: payments still work (outbox rows accumulate) and publishing resumes automatically. Nothing financial is lost.
 
-## 9. Security checklist before go-live
+## 9. Background jobs, real-time and observability
+
+- Hangfire dashboard: `http://localhost:8080/hangfire?token=<HANGFIRE_DASHBOARD_TOKEN>`. Recurring jobs: outbox retention (hourly), receipt integrity (15 min), notification retention (daily).
+- SignalR hub: `/hubs/ledger`. It needs the Redis backplane to reach clients connected to other instances; without Redis it still works for a single instance.
+- Traces and metrics: set `OTEL_EXPORTER_OTLP_ENDPOINT` to any OTLP collector (Jaeger, Grafana Alloy, Aspire dashboard). Without it the app runs normally and exports nothing.
+- Watch: outbox backlog, dead-letter depth, Hangfire failed jobs, SignalR disconnects.
+
+## 10. Security checklist before go-live
 
 - [ ] Authentication + cashier/admin roles; `/admin` protected
 - [ ] TLS everywhere

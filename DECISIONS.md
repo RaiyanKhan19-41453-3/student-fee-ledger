@@ -71,6 +71,17 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
 - **A broker outage loses no money.** Payments commit with their outbox rows and publish when RabbitMQ returns; the API stays usable meanwhile.
 - **The consumer projects a queued notification**, not financial state. Actually sending it is an SMS/email provider's job.
 
+## Background jobs and real-time
+
+- **Hangfire owns recurring operational work** (outbox retention, receipt-integrity check, notification cleanup) because it gives persistence, retries and a dashboard. RabbitMQ still owns event delivery; the two are not mixed. Jobs are idempotent and marked `DisableConcurrentExecution`, so several instances cannot run them twice at once.
+- **The Hangfire dashboard is not public.** A configured token is required, otherwise only loopback requests are allowed.
+- **SignalR is a notification channel, not a data channel.** Messages say only that a branch changed, and the React client invalidates its queries to refetch authoritative data. A Redis backplane lets instances deliver to each other's clients; on reconnect the client re-subscribes and refetches, so missed messages are recovered. With no login, branch group membership is advisory; production would derive it from an authenticated user.
+
+## Observability
+
+- **OpenTelemetry covers traces and metrics**, with ASP.NET Core, HttpClient, runtime, Npgsql, RabbitMQ and the app's own `ledger.*` meters. Export is OTLP and only enabled by an endpoint, so no collector is required locally.
+- **Logs stay structured JSON** with a request correlation id; nothing logs passwords, tokens or payload bodies.
+
 ## Dates and reports
 
 - **Dhaka is permanently UTC+6**, so day boundaries use a fixed offset instead of tzdata, and the

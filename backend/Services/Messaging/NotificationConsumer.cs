@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Ledger.Data;
+using Ledger.Hubs;
 using Ledger.Models;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
@@ -13,7 +15,7 @@ namespace Ledger.Services.Messaging;
 /// poison messages go to the dead queue instead of looping forever.
 /// </summary>
 public sealed class NotificationConsumer(IServiceScopeFactory scopes, RabbitConnection rabbit,
-    IConfiguration config, ILogger<NotificationConsumer> logger) : BackgroundService
+    IConfiguration config, IHubContext<LedgerHub> hub, ILogger<NotificationConsumer> logger) : BackgroundService
 {
     int MaxRetries => int.TryParse(config["Messaging:MaxRetries"], out var n) ? n : 5;
     int RetryBaseSeconds => int.TryParse(config["Messaging:RetryBaseSeconds"], out var n) ? n : 5;
@@ -64,10 +66,17 @@ public sealed class NotificationConsumer(IServiceScopeFactory scopes, RabbitConn
                 return;
             }
 
-            await ProjectAsync(db, type, ea.Body, id, ct);
+            var branchId = await ProjectAsync(db, type, ea.Body, id, ct);
             db.Inbox.Add(new InboxEvent { Id = id, Consumer = RabbitNames.Consumer });
             await db.SaveChangesAsync(ct);            // projection + dedupe record together
             await channel.BasicAckAsync(ea.DeliveryTag, false, ct);
+            LedgerMetrics.EventsConsumed.Add(1);
+            if (branchId is not null)
+            {
+                // Best effort: the browser refetches authoritative data anyway.
+                try { await hub.Clients.Group(LedgerHub.BranchGroup(branchId)).SendAsync("ledger.changed", new { kind = type, branchId }, ct); }
+                catch (Exception ex) { logger.LogDebug(ex, "SignalR broadcast failed for {Branch}", branchId); }
+            }
         }
         catch (Exception ex)
         {
@@ -86,17 +95,17 @@ public sealed class NotificationConsumer(IServiceScopeFactory scopes, RabbitConn
         }
     }
 
-    static async Task ProjectAsync(LedgerDbContext db, string type, ReadOnlyMemory<byte> body, string eventId, CancellationToken ct)
+    static async Task<string?> ProjectAsync(LedgerDbContext db, string type, ReadOnlyMemory<byte> body, string eventId, CancellationToken ct)
     {
-        if (type is not ("PaymentReceived" or "PaymentReversed")) return;   // routed, not interesting
+        if (type is not ("PaymentReceived" or "PaymentReversed")) return null;   // routed, not interesting
         using var doc = JsonDocument.Parse(body);
         var root = doc.RootElement;
         // Old outbox rows used PascalCase for some fields; accept both.
         var enrollmentId = Str(root, "studentId", "StudentId");
-        if (string.IsNullOrEmpty(enrollmentId)) return;
+        if (string.IsNullOrEmpty(enrollmentId)) return null;
 
         var enrollment = await db.Enrollments.AsNoTracking().FirstOrDefaultAsync(e => e.Id == enrollmentId, ct);
-        if (enrollment is null) return;
+        if (enrollment is null) return null;
 
         var amount = Num(root, "amount", "Amount");
         var receipt = Str(root, "receiptNo", "ReceiptNo") ?? "";
@@ -111,6 +120,7 @@ public sealed class NotificationConsumer(IServiceScopeFactory scopes, RabbitConn
             Mobile = enrollment.Mobile,
             Message = message,
         });
+        return Str(root, "branchId", "BranchId");
     }
 
     static string? Str(JsonElement root, params string[] names)

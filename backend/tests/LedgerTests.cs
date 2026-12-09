@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,6 +9,10 @@ using Ledger.Data;
 using Ledger.Dtos;
 using Ledger.Models;
 using Ledger.Services;
+using Hangfire;
+using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -21,7 +26,7 @@ namespace Ledger.Tests;
 public class LedgerCollection;
 
 [Collection("Ledger")]
-public class LedgerTests : IClassFixture<LedgerFixture>
+public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
 {
     readonly WebApplicationFactory<Program> _factory;
     readonly string _connectionString;
@@ -52,6 +57,9 @@ public class LedgerTests : IClassFixture<LedgerFixture>
     }
 
     HttpClient Client() => _factory.CreateClient();
+
+    // Each test builds its own host; dispose it so its workers stop.
+    public void Dispose() => _factory.Dispose();
 
     static int _code = 10;
     // Branch codes are exactly 2 digits: wrap inside 10..99 instead of
@@ -1171,6 +1179,51 @@ public class LedgerTests : IClassFixture<LedgerFixture>
             if (got.BasicProperties.MessageId == id) found = true;
         }
         Assert.True(found, "poison message did not reach the dead queue");
+    }
+
+    [Fact]
+    public async Task HangfireRunsAPersistentJob()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+        var old = new OutboxEvent
+        {
+            Id = "o_hangfire_" + Guid.NewGuid().ToString("N")[..8],
+            Type = "Test", Payload = "{}", Published = true,
+            CreatedAt = DateTime.UtcNow.AddDays(-8),
+        };
+        db.Outbox.Add(old);
+        await db.SaveChangesAsync();
+
+        // Enqueued in PostgreSQL and executed by the Hangfire server in this host.
+        BackgroundJob.Enqueue<MaintenanceJobs>(j => j.PurgeOutbox());
+        await WaitForAsync(async () => !await db.Outbox.AnyAsync(o => o.Id == old.Id));
+    }
+
+    [Fact]
+    public async Task PaymentBroadcastsToTheBranchGroup()
+    {
+        if (string.IsNullOrWhiteSpace(RabbitUrl)) return;   // needs the broker and Redis
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+
+        await using var connection = new HubConnectionBuilder()
+            .WithUrl(new Uri(_factory.Server.BaseAddress, "/hubs/ledger"), o =>
+            {
+                o.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
+                o.Transports = HttpTransportType.LongPolling;
+            }).Build();
+        var received = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        connection.On<JsonElement>("ledger.changed",
+            m => received.TrySetResult(m.GetProperty("branchId").GetString() ?? ""));
+        await connection.StartAsync();
+        await connection.InvokeAsync("SubscribeBranch", b);
+
+        await PayAsync(c, sid, b, 100);
+        var got = await received.Task.WaitAsync(TimeSpan.FromSeconds(25));
+        Assert.Equal(b, got);
     }
 
     // DTOs

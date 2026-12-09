@@ -48,6 +48,7 @@ services:
       Redis__ConnectionString: ${REDIS_URL:-redis:6379}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       RABBITMQ_URL: ${RABBITMQ_URL:-amqp://ledger:ledger@rabbitmq:5672/}
+      HANGFIRE_DASHBOARD_TOKEN: ${HANGFIRE_DASHBOARD_TOKEN:-}
       ASPNETCORE_ENVIRONMENT: Production
     expose:
       - "8080"

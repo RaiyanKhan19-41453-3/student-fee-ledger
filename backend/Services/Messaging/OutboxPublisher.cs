@@ -15,8 +15,6 @@ namespace Ledger.Services.Messaging;
 public sealed class OutboxPublisher(IServiceScopeFactory scopes, RabbitConnection rabbit, ILogger<OutboxPublisher> logger)
     : BackgroundService
 {
-    DateTime _lastCleanup = DateTime.MinValue;
-
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         if (!rabbit.Enabled)
@@ -49,7 +47,6 @@ public sealed class OutboxPublisher(IServiceScopeFactory scopes, RabbitConnectio
         if (pending.Count == 0)
         {
             await tx.CommitAsync(ct);
-            await CleanupAsync(db, ct);
             return;
         }
 
@@ -90,6 +87,7 @@ public sealed class OutboxPublisher(IServiceScopeFactory scopes, RabbitConnectio
                 ev.Published = true;
                 ev.PublishedAt = DateTime.UtcNow;
                 ev.LastError = null;
+                LedgerMetrics.EventsPublished.Add(1);
             }
             catch (Exception ex)
             {
@@ -102,7 +100,6 @@ public sealed class OutboxPublisher(IServiceScopeFactory scopes, RabbitConnectio
 
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        await CleanupAsync(db, ct);
     }
 
     static string RoutingKey(string type) => type switch
@@ -112,12 +109,4 @@ public sealed class OutboxPublisher(IServiceScopeFactory scopes, RabbitConnectio
         "EnrollmentCreated" => "enrollment.created",
         _ => "event",
     };
-
-    async Task CleanupAsync(LedgerDbContext db, CancellationToken ct)
-    {
-        if (DateTime.UtcNow - _lastCleanup < TimeSpan.FromHours(1)) return;
-        _lastCleanup = DateTime.UtcNow;
-        var cutoff = DateTime.UtcNow.AddDays(-7);
-        await db.Outbox.Where(o => o.Published && o.CreatedAt < cutoff).ExecuteDeleteAsync(ct);
-    }
 }

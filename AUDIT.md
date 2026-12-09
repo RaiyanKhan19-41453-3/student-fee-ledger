@@ -44,6 +44,9 @@ Database and data:
 - A Students master table replaced duplicated identity columns, backfilled by migration.
 - `EnrollmentCourses.CourseId` gained its missing foreign key.
 - The full migration chain was verified up, down to zero, and up again.
+- Hangfire recurring jobs were registered through the static API before storage was initialised: fixed with `IRecurringJobManager`; a job-enqueue test now proves execution.
+- SignalR negotiate was blocked by CORS because credentialed requests were not allowed: `.AllowCredentials()` added (the origin allowlist is unchanged), and a hub round-trip test passes.
+- OpenTelemetry was added with OTLP export behind an env var, so no collector is required.
 - RabbitMQ integration: durable topology, publisher confirms with mandatory routing, inbox dedupe, bounded retries and a dead-letter queue, verified by end-to-end tests and a live payment.
 - The payment event payload mixed casing and the reversal event lacked the enrollment id: the consumer test caught it; the payloads were fixed.
 - The outbox had a low-selectivity boolean index and grew forever: replaced with a partial index plus 7-day retention, verified live.
@@ -119,7 +122,7 @@ codes, XSS attempts, narrow viewports, print media, and the first-run empty-data
 
 ## Verification snapshot
 
-- 52 backend tests (41 real-PostgreSQL integration plus 11 unit), green under three server timezones.
+- 57 backend tests (41 real-PostgreSQL integration plus 11 unit), green under three server timezones.
 - 24 frontend unit tests and 2 Playwright browser tests.
 - 47 live edge-probe checks on a fresh database.
 - Load test: 100 created, 900 rejected with 422, 0 errors, 0 receipt gaps, 0 duplicates.

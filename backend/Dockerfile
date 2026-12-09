@@ -5,7 +5,7 @@ RUN dotnet restore
 COPY . .
 RUN dotnet publish -c Release -o /app --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.14
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
 # Npgsql probes GSSAPI; without this the runtime logs a scary (harmless) loader error.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libgssapi-krb5-2 \

@@ -389,6 +389,8 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             await tx.CommitAsync();
 
             await cache.InvalidateStudentAsync(studentId);
+            LedgerMetrics.Payments.Add(1);
+            LedgerMetrics.Receipts.Add(1);
             logger.LogInformation("Payment {Receipt} {Amount} for {Student}", payment.ReceiptNo, payment.Amount, studentId);
 
             return new PaymentResult(new PaymentResponse(payment.Id, studentId, branchId, payment.Amount,
@@ -463,6 +465,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             await tx.CommitAsync();
 
             await cache.InvalidateStudentAsync(payment.EnrollmentId);
+            LedgerMetrics.Reversals.Add(1);
             return new ReversalResponse(r.Id, r.PaymentId, reason, r.ReversedAt);
         }
         catch (Exception)

@@ -1,10 +1,11 @@
 import { useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Button, Group, Select, Text, ThemeIcon, Title } from '@mantine/core'
+import { Badge, Button, Group, Select, Text, ThemeIcon, Title } from '@mantine/core'
 import { IconArrowLeft, IconBuildingBank, IconSettings, IconWallet } from '@tabler/icons-react'
 import { useLedger } from '../context/LedgerContext'
 import { useBranches } from '../hooks/queries'
 import { reconcileBranch } from '../lib/branch'
+import { useLiveUpdates } from '../lib/live'
 
 /**
  * Top bar. The branch selector is a cashier concept, so it is not shown on
@@ -16,6 +17,7 @@ export default function AppHeader() {
   const branches = branchesQ.data ?? []
   const { pathname } = useLocation()
   const isAdmin = pathname.startsWith('/admin')
+  const live = useLiveUpdates(isAdmin ? undefined : branch?.id)
 
   // Keep the remembered branch valid (DB reset, removed branch, empty list),
   // but ONLY after a successful load: a temporary server outage must not wipe
@@ -49,6 +51,9 @@ export default function AppHeader() {
                 value={branch?.id ?? null} placeholder="Select branch" w={240}
                 leftSection={<IconBuildingBank size={16} />} searchable
                 onChange={(v: string | null) => selectBranch(branches.find(x => x.id === v) ?? null)} />}
+          {branch && <Badge variant="light" color={live === 'live' ? 'green' : live === 'connecting' ? 'yellow' : 'gray'}>
+            {live === 'live' ? 'Live' : live === 'connecting' ? 'Connecting' : 'Offline'}
+          </Badge>}
           <Button component={Link} to="/admin" variant="subtle" leftSection={<IconSettings size={16} />}>
             Admin
           </Button>
