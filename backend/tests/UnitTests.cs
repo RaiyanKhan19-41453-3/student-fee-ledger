@@ -207,7 +207,10 @@ public class NotificationDispatchUnitTests
     {
         var db = NotificationDb(new Notification
         {
-            Id = "nt-claimed", EventId = "ev-claimed", Mobile = "017", Message = "hi",
+            Id = "nt-claimed",
+            EventId = "ev-claimed",
+            Mobile = "017",
+            Message = "hi",
             ClaimUntil = DateTime.UtcNow.AddMinutes(10),
         });
         var sender = new FlakySender(null);

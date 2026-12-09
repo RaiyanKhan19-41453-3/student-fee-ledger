@@ -1509,7 +1509,11 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         var id = "o_stale_" + Guid.NewGuid().ToString("N")[..8];
         db.Outbox.Add(new OutboxEvent
         {
-            Id = id, Type = "Test", Payload = "{}", Published = false, Attempts = 0,
+            Id = id,
+            Type = "Test",
+            Payload = "{}",
+            Published = false,
+            Attempts = 0,
             LeaseUntil = DateTime.UtcNow.AddMinutes(10),   // claimed by "B": background publisher skips
             CreatedAt = DateTime.UtcNow,
         });
@@ -1529,8 +1533,13 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         var id2 = "o_fail_" + Guid.NewGuid().ToString("N")[..8];
         db.Outbox.Add(new OutboxEvent
         {
-            Id = id2, Type = "Test", Payload = "{}", Published = false, Attempts = 0,
-            LeaseUntil = DateTime.UtcNow.AddMinutes(10), CreatedAt = DateTime.UtcNow,
+            Id = id2,
+            Type = "Test",
+            Payload = "{}",
+            Published = false,
+            Attempts = 0,
+            LeaseUntil = DateTime.UtcNow.AddMinutes(10),
+            CreatedAt = DateTime.UtcNow,
         });
         await db.SaveChangesAsync();
         for (var i = 1; i <= 4; i++)
@@ -1554,8 +1563,13 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         var id = "o_replay_" + Guid.NewGuid().ToString("N")[..8];
         db.Outbox.Add(new OutboxEvent
         {
-            Id = id, Type = "Test", Payload = "{}", Published = false, Attempts = 5,
-            LastError = "terminal", DeadLetteredAt = DateTime.UtcNow,
+            Id = id,
+            Type = "Test",
+            Payload = "{}",
+            Published = false,
+            Attempts = 5,
+            LastError = "terminal",
+            DeadLetteredAt = DateTime.UtcNow,
             LeaseUntil = DateTime.UtcNow.AddMinutes(10),   // even an active lease must not corrupt replay
             CreatedAt = DateTime.UtcNow,
         });
@@ -1605,7 +1619,9 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         await using var ch = await conn.CreateChannelAsync();
         var props = new BasicProperties
         {
-            MessageId = id, Type = "PaymentReceived", ContentType = "application/json",
+            MessageId = id,
+            Type = "PaymentReceived",
+            ContentType = "application/json",
             DeliveryMode = DeliveryModes.Persistent,
         };
         await ch.BasicPublishAsync("ledger.events", "payment.recorded", mandatory: true, props, Encoding.UTF8.GetBytes("not json"));
