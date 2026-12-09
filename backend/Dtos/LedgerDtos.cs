@@ -90,3 +90,8 @@ public record BranchDueResponse(
 public record ProgramDueRow(string ProgramId, string ProgramName, long Due, int Enrollments);
 
 public record ErrorResponse(string Code, string Message);
+
+/// <summary>A terminally failed outbox event (attempts exhausted, never published).</summary>
+public record OutboxDeadLetterResponse(
+    string Id, string Type, int Attempts, string? LastError,
+    DateTime CreatedAt, DateTime? DeadLetteredAt, bool Published);

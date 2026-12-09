@@ -184,6 +184,10 @@ public class OutboxEvent
     public bool Published { get; set; }
     public int Attempts { get; set; }
     public string? LastError { get; set; }
+    /// <summary>Claim lease: while set and future, other publishers skip this row. Null = unclaimed.</summary>
+    public DateTime? LeaseUntil { get; set; }
+    /// <summary>Set when attempts are exhausted (terminal). Cleared by an operator replay.</summary>
+    public DateTime? DeadLetteredAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? PublishedAt { get; set; }
 }

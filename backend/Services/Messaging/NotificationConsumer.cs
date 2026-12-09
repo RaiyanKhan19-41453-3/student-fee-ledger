@@ -34,9 +34,17 @@ public sealed class NotificationConsumer(IServiceScopeFactory scopes, RabbitConn
                 var conn = await rabbit.GetAsync(ct);
                 if (conn is null) { await Task.Delay(2000, ct); continue; }
                 await using var ch = await conn.CreateChannelAsync(cancellationToken: ct);
+                // Separate confirm channel for retry/dead-letter publishing: the
+                // original message is acked only after the replacement publish is
+                // positively confirmed and routed (see ConfirmedPublish).
+                var confirmOptions = new CreateChannelOptions(
+                    publisherConfirmationsEnabled: true,
+                    publisherConfirmationTrackingEnabled: true);
+                await using var confirmChannel = await conn.CreateChannelAsync(confirmOptions, ct);
+                using var publishGate = new SemaphoreSlim(1, 1);
                 await ch.BasicQosAsync(0, 10, false, ct);
                 var consumer = new AsyncEventingBasicConsumer(ch);
-                consumer.ReceivedAsync += (_, ea) => HandleAsync(ch, ea, ct);
+                consumer.ReceivedAsync += (_, ea) => HandleAsync(ch, confirmChannel, publishGate, ea, ct);
                 await ch.BasicConsumeAsync(RabbitNames.NotificationQueue, autoAck: false, consumer, ct);
                 await Task.Delay(Timeout.Infinite, ct);   // keep the channel alive until shutdown
             }
@@ -49,7 +57,7 @@ public sealed class NotificationConsumer(IServiceScopeFactory scopes, RabbitConn
         }
     }
 
-    async Task HandleAsync(IChannel channel, BasicDeliverEventArgs ea, CancellationToken ct)
+    async Task HandleAsync(IChannel channel, IChannel confirmChannel, SemaphoreSlim publishGate, BasicDeliverEventArgs ea, CancellationToken ct)
     {
         var id = ea.BasicProperties.MessageId ?? "";
         var type = ea.BasicProperties.Type ?? "";
@@ -83,14 +91,20 @@ public sealed class NotificationConsumer(IServiceScopeFactory scopes, RabbitConn
             logger.LogWarning(ex, "Handling event {Id} failed (retry {Retry})", id, retry);
             try
             {
-                if (retry >= MaxRetries) await DeadLetterAsync(channel, ea, ex, ct);
-                else await RetryAsync(channel, ea, retry + 1, ct);
+                // Publish-before-ack, and the publish must be confirmed+routed:
+                // if it throws (broker nack, unroutable return, closed channel),
+                // we fall through to the nack below WITHOUT acking, so the
+                // original is redelivered/dead-lettered by the queue instead of
+                // being lost.
+                if (retry >= MaxRetries) await DeadLetterAsync(confirmChannel, publishGate, ea, ex, ct);
+                else await RetryAsync(confirmChannel, publishGate, ea, retry + 1, ct);
                 await channel.BasicAckAsync(ea.DeliveryTag, false, ct);
             }
             catch (Exception publishEx)
             {
-                logger.LogError(publishEx, "Could not retry or dead-letter {Id}", id);
-                await channel.BasicNackAsync(ea.DeliveryTag, false, requeue: false, ct);
+                logger.LogError(publishEx, "Could not confirmed-publish retry/dead-letter for {Id}; nacking original without ack", id);
+                try { await channel.BasicNackAsync(ea.DeliveryTag, false, requeue: false, ct); }
+                catch (Exception nackEx) { logger.LogWarning(nackEx, "Nack also failed for {Id} (channel/connection likely down; broker will requeue on disconnect)", id); }
             }
         }
     }
@@ -137,22 +151,22 @@ public sealed class NotificationConsumer(IServiceScopeFactory scopes, RabbitConn
         return 0;
     }
 
-    async Task RetryAsync(IChannel channel, BasicDeliverEventArgs ea, int retry, CancellationToken ct)
+    async Task RetryAsync(IChannel channel, SemaphoreSlim gate, BasicDeliverEventArgs ea, int retry, CancellationToken ct)
     {
         var props = Copy(ea.BasicProperties, RetryBaseSeconds * (1 << (retry - 1)));
         props.Headers ??= new Dictionary<string, object?>();
         props.Headers["x-retry"] = retry;
-        await channel.BasicPublishAsync(RabbitNames.RetryExchange, RabbitNames.RetryRoutingKey,
-            mandatory: true, props, ea.Body, ct);
+        await ConfirmedPublish.PublishConfirmedAsync(channel, gate,
+            RabbitNames.RetryExchange, RabbitNames.RetryRoutingKey, props, ea.Body, logger, ct);
     }
 
-    async Task DeadLetterAsync(IChannel channel, BasicDeliverEventArgs ea, Exception ex, CancellationToken ct)
+    async Task DeadLetterAsync(IChannel channel, SemaphoreSlim gate, BasicDeliverEventArgs ea, Exception ex, CancellationToken ct)
     {
         var props = Copy(ea.BasicProperties);
         props.Headers ??= new Dictionary<string, object?>();
         props.Headers["x-error"] = ex.Message.Length > 500 ? ex.Message[..500] : ex.Message;
-        await channel.BasicPublishAsync(RabbitNames.DeadExchange, RabbitNames.DeadRoutingKey,
-            mandatory: true, props, ea.Body, ct);
+        await ConfirmedPublish.PublishConfirmedAsync(channel, gate,
+            RabbitNames.DeadExchange, RabbitNames.DeadRoutingKey, props, ea.Body, logger, ct);
     }
 
     static BasicProperties Copy(IReadOnlyBasicProperties src, int? expirationSeconds = null) => new()

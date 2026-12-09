@@ -51,6 +51,7 @@ builder.Services.AddScoped<ISetupService, SetupService>();
 builder.Services.AddScoped<IEnrollmentService, EnrollmentService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IReportService, ReportService>();
+builder.Services.AddScoped<IOpsService, OutboxOpsService>();
 builder.Services.AddScoped<ILedgerService, LedgerService>();
 builder.Services.AddSingleton<RabbitConnection>();
 builder.Services.AddHostedService<RabbitTopology>();

@@ -11,6 +11,7 @@ using Ledger.Models;
 using Ledger.Services;
 using Hangfire;
 using Ledger.Hubs;
+using Ledger.Services.Messaging;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -1408,6 +1409,91 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
     }
 
     [Fact]
+    public async Task ConfirmedPublish_ThrowsWhenUnroutableOrChannelClosed()
+    {
+        // The consumer acks the original only after this helper returns; these
+        // two failure modes must therefore surface as exceptions, never success.
+        if (string.IsNullOrWhiteSpace(RabbitUrl)) return;
+        var factory = new ConnectionFactory { Uri = new Uri(RabbitUrl!) };
+        using var conn = await factory.CreateConnectionAsync();
+        var opts = new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true);
+        await using var ch = await conn.CreateChannelAsync(opts);
+        using var gate = new SemaphoreSlim(1, 1);
+        var log = NullLogger<OutboxPublisher>.Instance;
+        BasicProperties Props(string id) => new()
+        {
+            MessageId = id, Type = "PaymentReceived", ContentType = "application/json",
+            DeliveryMode = DeliveryModes.Persistent,
+        };
+        var body = Encoding.UTF8.GetBytes("{}");
+
+        // Unroutable mandatory publish: returned by the broker, never confirmed.
+        await Assert.ThrowsAnyAsync<Exception>(() => ConfirmedPublish.PublishConfirmedAsync(
+            ch, gate, "ledger.retry", "no.such.key", Props("conf-unroutable-" + Guid.NewGuid().ToString("N")[..8]), body, log));
+
+        // Closed channel: publish cannot even be attempted.
+        var ch2 = await conn.CreateChannelAsync(opts);
+        await ch2.CloseAsync();
+        await Assert.ThrowsAnyAsync<Exception>(() => ConfirmedPublish.PublishConfirmedAsync(
+            ch2, gate, "ledger.retry", "notification.retry", Props("conf-closed-" + Guid.NewGuid().ToString("N")[..8]), body, log));
+
+        // Happy path on the same confirm channel still works afterwards, and
+        // the message is cleansable from the retry queue.
+        var okId = "conf-ok-" + Guid.NewGuid().ToString("N")[..8];
+        await ConfirmedPublish.PublishConfirmedAsync(
+            ch, gate, "ledger.retry", "notification.retry", Props(okId), body, log);
+        var got = await ch.BasicGetAsync("ledger.notifications.retry", autoAck: true);
+        Assert.NotNull(got);
+        Assert.Equal(okId, got!.BasicProperties.MessageId);
+    }
+
+    [Fact]
+    public async Task OutboxDeadLetter_ListAndReplay_PreservesIdAndDedupes()
+    {
+        if (string.IsNullOrWhiteSpace(RabbitUrl)) return;
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        var (eventId, _) = await PayAndGetEventAsync(c, b, sid);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+        await WaitForAsync(async () => await db.Inbox.AnyAsync(x => x.Id == eventId));
+
+        // Force the (already delivered) event into terminal state, as if its
+        // publishes had exhausted attempts before ever being confirmed.
+        var row = await db.Outbox.SingleAsync(o => o.Id == eventId);
+        row.Published = false; row.PublishedAt = null; row.Attempts = 5;
+        row.LastError = "simulated terminal failure"; row.DeadLetteredAt = DateTime.UtcNow; row.LeaseUntil = null;
+        await db.SaveChangesAsync();
+
+        var dead = await c.GetFromJsonAsync<List<OutboxDeadLetterResponse>>("/ops/outbox/dead-letters");
+        var mine = Assert.Single(dead!, d => d.Id == eventId);
+        Assert.Equal(5, mine.Attempts);
+        Assert.Equal("simulated terminal failure", mine.LastError);
+
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await c.PostAsync("/ops/outbox/nope/replay", null)).StatusCode);
+
+        var (eventId2, _) = await PayAndGetEventAsync(c, b, sid);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await c.PostAsync($"/ops/outbox/{eventId2}/replay", null)).StatusCode);
+
+        var replay = await c.PostAsync($"/ops/outbox/{eventId}/replay", null);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        var replayed = await replay.Content.ReadFromJsonAsync<OutboxDeadLetterResponse>();
+        Assert.Equal(eventId, replayed!.Id);          // original id preserved
+        Assert.Equal(0, replayed.Attempts);
+
+        // The publisher picks it up again; the consumer inbox dedupe (same
+        // MessageId) must prevent a second notification projection.
+        await WaitForAsync(async () => await db.Outbox.Where(o => o.Id == eventId).Select(o => o.Published).SingleAsync());
+        await Task.Delay(1500);
+        Assert.Equal(1, await db.Notifications.CountAsync(n => n.EventId == eventId));
+    }
+
+    [Fact]
     public async Task HangfireRunsAPersistentJob()
     {
         using var scope = _factory.Services.CreateScope();
@@ -1477,6 +1563,8 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         string Mobile, string ProgramName, string BranchName, string BranchCode, long Amount,
         DateTime ReceivedAt, bool IsReversed, string? ReversalReason, DateTime? ReversedAt);
     record HealthResp(string Status, string Database, string? Redis);
+    record OutboxDeadLetterResponse(string Id, string Type, int Attempts, string? LastError,
+        DateTime CreatedAt, DateTime? DeadLetteredAt, bool Published);
 }
 
 public class LedgerFixture

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text;
 using Ledger.Data;
 using Ledger.Models;
@@ -9,14 +8,22 @@ using RabbitMQ.Client;
 namespace Ledger.Services.Messaging;
 
 /// <summary>
-/// Claims outbox rows in one PostgreSQL transaction and publishes them to
-/// RabbitMQ with publisher confirms and mandatory routing. A row is marked
-/// published only after the broker confirmed it. Crash between confirm and
-/// commit means it is published again: at-least-once, consumers dedupe.
+/// Claim-and-lease outbox publisher. Claiming happens in a short transaction
+/// (rows stamped with a lease, committed immediately); publishing to RabbitMQ
+/// then happens with **no database transaction or row locks held**, and each
+/// result is recorded in its own short SaveChanges. A crash between broker
+/// confirm and marking published lets the lease expire (2 minutes) and the
+/// event is republished: at-least-once, consumers dedupe by event id.
+/// After 5 failed attempts an event is terminally dead-lettered in place
+/// (visible via /ops/outbox/dead-letters, metric counter, replay resets it
+/// with its original id) instead of being silently abandoned by the query.
 /// </summary>
 public sealed class OutboxPublisher(IServiceScopeFactory scopes, RabbitConnection rabbit, ILogger<OutboxPublisher> logger)
     : BackgroundService
 {
+    static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(2);
+    const int MaxAttempts = 5;
+
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         if (!rabbit.Enabled)
@@ -41,42 +48,48 @@ public sealed class OutboxPublisher(IServiceScopeFactory scopes, RabbitConnectio
 
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        var outboxTable = QuotedTable<OutboxEvent>(db);
-        // EF1003 suppressed deliberately: the only interpolated value is the
-        // EF-metadata table identifier (never user input); identifiers cannot
-        // be bound as parameters, and the rest of the SQL is constant.
-#pragma warning disable EF1003
-        var pending = await db.Outbox.FromSqlRaw(
-            $"SELECT * FROM {outboxTable} WHERE \"Published\" = false AND \"Attempts\" < 5 " +
-            "ORDER BY \"CreatedAt\" FOR UPDATE SKIP LOCKED LIMIT 20").ToListAsync(ct);
-#pragma warning restore EF1003
-        if (pending.Count == 0)
+        // ---- claim (short transaction, committed before any network call) ----
+        var now = DateTime.UtcNow;
+        List<OutboxEvent> claimed;
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
+            var outboxTable = QuotedTable<OutboxEvent>(db);
+            // EF1003 suppressed deliberately: the only interpolated value is the
+            // EF-metadata table identifier (never user input); identifiers cannot
+            // be bound as parameters, and the rest of the SQL is constant. The
+            // lease cutoff IS a bound parameter ({0}).
+#pragma warning disable EF1003
+            claimed = await db.Outbox.FromSqlRaw(
+                $"SELECT * FROM {outboxTable} WHERE \"Published\" = false AND \"Attempts\" < 5 " +
+                "AND (\"LeaseUntil\" IS NULL OR \"LeaseUntil\" < {0}) " +
+                "ORDER BY \"CreatedAt\", \"Id\" FOR UPDATE SKIP LOCKED LIMIT 20", now).ToListAsync(ct);
+#pragma warning restore EF1003
+            foreach (var ev in claimed) ev.LeaseUntil = now.Add(LeaseDuration);
+            if (claimed.Count > 0) await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
-            return;
         }
+        if (claimed.Count == 0) return;
 
-        // Confirms with tracking: awaiting BasicPublishAsync completes only
-        // after the broker has confirmed (or returned) the message.
+        // ---- publish (no transaction or locks held) ----
         var channelOptions = new CreateChannelOptions(
             publisherConfirmationsEnabled: true,
             publisherConfirmationTrackingEnabled: true);
         await using var channel = await conn.CreateChannelAsync(channelOptions, ct);
-        var returned = new ConcurrentDictionary<string, byte>();
-        channel.BasicReturnAsync += (_, ea) =>
-        {
-            if (ea.BasicProperties.MessageId is { Length: > 0 } id) returned[id] = 1;
-            logger.LogWarning("Unroutable event {Id}: {Reply}", ea.BasicProperties.MessageId, ea.ReplyText);
-            return Task.CompletedTask;
-        };
+        using var gate = new SemaphoreSlim(1, 1);
 
-        foreach (var ev in pending)
+        var stop = false;
+        var leasesToRelease = false;
+        foreach (var ev in claimed)
         {
+            if (stop)
+            {
+                ev.LeaseUntil = null;   // unattempted this cycle: release claim
+                leasesToRelease = true;
+                continue;
+            }
             try
             {
-                returned.TryRemove(ev.Id, out _);
                 var props = new BasicProperties
                 {
                     MessageId = ev.Id,
@@ -87,27 +100,39 @@ public sealed class OutboxPublisher(IServiceScopeFactory scopes, RabbitConnectio
                     Timestamp = new AmqpTimestamp(new DateTimeOffset(ev.CreatedAt).ToUnixTimeSeconds()),
                     Headers = new Dictionary<string, object?> { ["schema-version"] = ev.SchemaVersion },
                 };
-                await channel.BasicPublishAsync(RabbitNames.Exchange, RoutingKey(ev.Type), mandatory: true,
-                    props, Encoding.UTF8.GetBytes(ev.Payload), ct);
-                if (returned.ContainsKey(ev.Id))
-                    throw new InvalidOperationException("Message was returned as unroutable");
+                await ConfirmedPublish.PublishConfirmedAsync(
+                    channel, gate, RabbitNames.Exchange, RoutingKey(ev.Type), props,
+                    Encoding.UTF8.GetBytes(ev.Payload), logger, ct);
 
                 ev.Published = true;
                 ev.PublishedAt = DateTime.UtcNow;
                 ev.LastError = null;
+                ev.LeaseUntil = null;
+                await db.SaveChangesAsync(ct);
                 LedgerMetrics.EventsPublished.Add(1);
             }
             catch (Exception ex)
             {
                 ev.Attempts++;
                 ev.LastError = ex.Message.Length > 500 ? ex.Message[..500] : ex.Message;
-                logger.LogWarning(ex, "Publishing event {Id} failed (attempt {Attempts})", ev.Id, ev.Attempts);
-                break;   // broker trouble: leave the rest for the next cycle
+                ev.LeaseUntil = null;
+                if (ev.Attempts >= MaxAttempts)
+                {
+                    ev.DeadLetteredAt = DateTime.UtcNow;
+                    LedgerMetrics.OutboxDeadLettered.Add(1);
+                    logger.LogError(ex,
+                        "Outbox event {Id} ({Type}) exhausted {Attempts} attempts and is dead-lettered; replay via POST /ops/outbox/{Id}/replay",
+                        ev.Id, ev.Type, ev.Attempts, ev.Id);
+                }
+                else
+                {
+                    logger.LogWarning(ex, "Publishing event {Id} failed (attempt {Attempts})", ev.Id, ev.Attempts);
+                }
+                await db.SaveChangesAsync(ct);
+                stop = true;   // broker trouble: leave the rest for the next cycle (leases released below)
             }
         }
-
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if (leasesToRelease) await db.SaveChangesAsync(ct);
     }
 
     static string RoutingKey(string type) => type switch

@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ledger.Controllers;
 
 [ApiController]
-public sealed class LedgerController(ILedgerService svc) : ControllerBase
+public sealed class LedgerController(ILedgerService svc, IOpsService ops) : ControllerBase
 {
     // Optional paging: both parameters or neither, page >= 1, pageSize 1..200.
     static bool BadPaging(int? page, int? pageSize) =>
@@ -114,4 +114,11 @@ public sealed class LedgerController(ILedgerService svc) : ControllerBase
     // bonus receipt reprint
     [HttpGet("/receipts/{receiptNo}")]
     public async Task<IActionResult> Receipt(string receiptNo) => Ok(await svc.GetReceiptAsync(receiptNo));
+
+    // ops: terminal outbox failures (visibility + controlled replay, id preserved)
+    [HttpGet("/ops/outbox/dead-letters")]
+    public async Task<IActionResult> DeadLetters() => Ok(await ops.GetDeadLettersAsync());
+
+    [HttpPost("/ops/outbox/{eventId}/replay")]
+    public async Task<IActionResult> ReplayOutbox(string eventId) => Ok(await ops.ReplayAsync(eventId));
 }
