@@ -65,6 +65,13 @@ Database and data:
 - Student search was a sequential scan (`lower()` + `strpos`): now escaped `ILIKE` backed by
   `pg_trgm` GIN indexes (migration creates the extension); the literal-wildcard regression test
   stayed green and an index-existence test was added.
+- Huge page numbers overflowed int32 in `(page-1)*pageSize` and returned 500: paging now
+  computes the skip in long and returns an empty page (with the real total) past the end;
+  covered on students, programs, student payments and both collection lists.
+- Quoted JSON numbers (`"100"` for a Taka amount) were silently coerced by the web defaults:
+  strict number handling now rejects them with the friendly validation message.
+- An unbounded client `X-Request-Id` was echoed into the response header and surfaced as a
+  502 at the balancer: only a bounded ASCII token shape is accepted, anything else is replaced.
 
 UI:
 - The Setup branch form posted the wrong field names: fixed and retested.
@@ -79,6 +86,7 @@ UI:
 - Wide tables forced the mobile viewport open: they now scroll inside their card.
 - Print CSS verified in print media; a student name containing HTML is rendered as text.
 - Frontend component tests added (CourseBreakdown allocation rendering, Pager navigation/empty state, guarded-mutation double-click) with jsdom stubs for Mantine's ResizeObserver/matchMedia; the double-click test initially asserted synchronously and was corrected to await the async mutation start.
+- Free-course (fee 0) handling was inconsistent: the API accepted 0 but the program-draft validator and both admin fee inputs still enforced >= 1 (and the draft validator would have turned an empty fee into 0). All three now agree: deliberate 0 valid, empty invalid. The receipt page also showed "not found" for network/server errors; only a real 404 says that now, mirroring student details.
 - Whole-Taka inputs no longer accept decimals.
 - The UI was functional but plain: a small design system and restyled screens were added with no behavior change (E2E still passes, no overflow at 390 px).
 - Student details lacked the course-wise fee/discount/payable table the brief requires: a shared component now renders it, and the payments table shows branch names.
@@ -140,8 +148,8 @@ codes, XSS attempts, narrow viewports, print media, and the first-run empty-data
 
 ## Verification snapshot
 
-- 64 backend tests (51 real-PostgreSQL integration plus 13 unit), green under three server timezones.
-- 29 frontend tests (24 unit plus 5 component/hook) and 2 Playwright browser tests.
+- 67 backend tests (54 real-PostgreSQL integration plus 13 unit), green under three server timezones.
+- 30 frontend tests (25 unit plus 5 component/hook) and 2 Playwright browser tests.
 - 47 live edge-probe checks on a fresh database.
 - Load test: 100 created, 900 rejected with 422, 0 errors, 0 receipt gaps, 0 duplicates.
 - Mixed load mode (concurrent payments + reversals, self-verified accounting): 100 created, 140 rejected 422, 40 reversed + 40 duplicate-reversal 409s, report totals exact (70,000 / 40,000 / net 30,000), receipts 1-100 gapless, zero due mismatches - single instance and 3 replicas.

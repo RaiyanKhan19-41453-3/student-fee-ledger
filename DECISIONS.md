@@ -16,6 +16,7 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
   never persisted and never used for due.
 - **Duplicate course IDs in one admission are removed**, so nobody is charged twice.
 - **No invented minima or fee caps.** Names and mobiles only need to be non-empty; a course fee may be 0 (free) or very large. The one strict format is the branch code (exactly 2 ASCII digits), because the 10-digit receipt format depends on it.
+- **JSON numbers are strict.** Quoted numbers (`"100"` for an amount) are rejected rather than coerced by the web defaults. Amounts are exact int64 on the API; the React UI holds JS numbers, which are exact up to 2^53-1 - many orders of magnitude beyond any real fee - so UI display is never the limiting factor in practice.
 
 ## Student identity
 

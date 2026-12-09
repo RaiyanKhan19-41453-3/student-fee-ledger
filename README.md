@@ -139,14 +139,14 @@ Still required before a real go-live: authentication/roles (the brief forbids a 
 
 ## Tests
 
-64 backend tests - 51 xUnit integration tests against a real PostgreSQL plus 13 unit cases
+67 backend tests - 54 xUnit integration tests against a real PostgreSQL plus 13 unit cases
 (mocked cache/logger with Moq, in-memory DbContext, connection-string parsing). Integration coverage: discount rounding, fee snapshot immutability,
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
 **cross-day reversal reporting at the original branch**, **byte-for-byte payment immutability**,
 the **branch due report**, **idempotent payment replay**, **receipt reprint** and the
 **trigram search indexes** themselves.
-Plus 29 Vitest tests: 24 unit tests for Dhaka-time conversion, course-wise discount allocation
+Plus 30 Vitest tests: 25 unit tests for Dhaka-time conversion, course-wise discount allocation
 and the program course draft, and 5 component/hook tests (CourseBreakdown rendering, Pager,
 guarded-mutation double-click). GitHub Actions runs a format gate, both suites with
 report-only coverage artifacts, and the Playwright E2E job using the same Docker profile.
@@ -281,7 +281,7 @@ backend/
   Models/       Student, Branch, Counter, TrainingProgram, Course, Enrollment, Payment, Reversal, OutboxEvent, InboxEvent, Notification
   Dtos/         request/response records
   Middleware/   exception handling, request logging
-  tests/        51 integration + 13 unit cases
+  tests/        54 integration + 13 unit cases
 frontend/
   src/
     lib/          typed api client, domain types, Dhaka time, money/discount, program draft (+ unit tests)
@@ -289,8 +289,8 @@ frontend/
     context/      shared branch + banner state
     components/   header, cashier nav, status banners
     pages/
-      cashier/    admission, students, student details, daily collection
-      admin/      admin page + its own components (forms, program list)
+      cashier/    admission, students, student details, daily collection, dashboard, receipt
+      admin/      admin setup + admin dashboard (forms, program list)
 loadtest/       load test script
 docker-compose.test.yml  OS-independent test runner (Docker only)
 scripts/        backup.sh, restore.sh
