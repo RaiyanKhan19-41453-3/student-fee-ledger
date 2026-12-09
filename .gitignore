@@ -5,6 +5,9 @@
 **/obj/
 node_modules/
 dist/
+coverage/
+test-results/
+playwright-report/
 .vscode/
 .idea/
 .DS_Store

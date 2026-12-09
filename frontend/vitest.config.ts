@@ -7,5 +7,10 @@ export default defineConfig({
     // jest-dom matchers for component tests (lib tests run in the default env;
     // component tests opt into jsdom per-file).
     setupFiles: ['./src/test-setup.ts'],
+    coverage: {
+      // Report-only in CI (artifact), no thresholds until a baseline exists.
+      reporter: ['text', 'cobertura'],
+      reportsDirectory: './coverage',
+    },
   },
 })
