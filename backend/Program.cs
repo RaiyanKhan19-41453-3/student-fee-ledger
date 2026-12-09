@@ -62,8 +62,12 @@ builder.Services.Configure<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>(o =>
     {
         var first = ctx.ModelState.Values.SelectMany(v => v.Errors)
             .Select(e => e.ErrorMessage).FirstOrDefault(m => !string.IsNullOrWhiteSpace(m));
+        // Binding failures (e.g. a decimal sent for a whole-Taka long) surface as
+        // "The req field is required." - meaningless to a cashier. Say what to fix.
+        if (first is null || first.Contains("req field is required", StringComparison.OrdinalIgnoreCase))
+            first = "Invalid input. Check that amounts are whole numbers and all required fields are present.";
         return new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(
-            new { error = "VALIDATION", message = first ?? "Invalid input." });
+            new { error = "VALIDATION", message = first });
     };
 });
 // Real-time notifications. The Redis backplane is what lets several API
@@ -140,7 +144,8 @@ app.UseHangfireDashboard("/hangfire", new DashboardOptions
 });
 app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
-app.MapOpenApi();
+// The OpenAPI document is a development aid, not a public production endpoint.
+if (app.Environment.IsDevelopment()) app.MapOpenApi();
 app.UseCors();
 app.MapControllers();
 app.MapHub<LedgerHub>("/hubs/ledger");
@@ -148,12 +153,15 @@ app.MapGet("/health", async (LedgerDbContext db, ICacheService cache) =>
 {
     var database = await db.Database.CanConnectAsync();
     var redis = await cache.PingAsync();
-    return Results.Ok(new
+    var body = new
     {
         status = database ? "healthy" : "degraded",
         database = database ? "up" : "down",
         redis = redis ? "up" : "down"
-    });
+    };
+    // A database outage is not healthy: say so in the status code, not just the body.
+    // (Redis alone stays 200: it is only a cache.)
+    return database ? Results.Ok(body) : Results.Json(body, statusCode: 503);
 });
 app.MapGet("/health/live", () => Results.Ok(new { status = "alive" }));
 // Readiness: can this pod serve traffic? Redis is only a cache, so it must
