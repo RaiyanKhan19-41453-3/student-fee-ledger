@@ -11,6 +11,7 @@ using Ledger.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using RabbitMQ.Client;
 using StackExchange.Redis;
 using Xunit;
 
@@ -29,6 +30,9 @@ public class LedgerTests : IClassFixture<LedgerFixture>
     {
         _connectionString = fixture.ConnectionString;
         Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", fixture.ConnectionString);
+        // Keep messaging failure tests fast.
+        Environment.SetEnvironmentVariable("Messaging__MaxRetries", "1");
+        Environment.SetEnvironmentVariable("Messaging__RetryBaseSeconds", "1");
         _factory = new WebApplicationFactory<Program>();
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
@@ -1068,6 +1072,105 @@ public class LedgerTests : IClassFixture<LedgerFixture>
         {
             pause.Release.TrySetResult();
         }
+    }
+
+    static string? RabbitUrl => Environment.GetEnvironmentVariable("RABBITMQ_URL");
+
+    static async Task WaitForAsync(Func<Task<bool>> condition, int seconds = 25)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(seconds);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (await condition()) return;
+            await Task.Delay(200);
+        }
+        Assert.Fail("condition was not met in time");
+    }
+
+    async Task<(string EventId, string Payload)> PayAndGetEventAsync(HttpClient c, string branchId, string studentId)
+    {
+        var pay = await PayAsync(c, studentId, branchId, 100);
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+        var row = await db.Outbox.AsNoTracking()
+            .FirstAsync(o => o.Type == "PaymentReceived" && o.CorrelationId == pay.Id);
+        return (row.Id, row.Payload);
+    }
+
+    [Fact]
+    public async Task PaymentEventIsPublishedAndConsumedOnce()
+    {
+        if (string.IsNullOrWhiteSpace(RabbitUrl)) return;   // only runs where RabbitMQ is provided
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        var (eventId, _) = await PayAndGetEventAsync(c, b, sid);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+        await WaitForAsync(async () => await db.Inbox.AnyAsync(x => x.Id == eventId && x.Consumer == "notifications"));
+
+        Assert.True(await db.Outbox.Where(o => o.Id == eventId).Select(o => o.Published).SingleAsync());
+        Assert.Equal(1, await db.Inbox.CountAsync(x => x.Id == eventId));
+        var notification = await db.Notifications.SingleAsync(n => n.EventId == eventId);
+        Assert.Contains("Payment of TK 100 received", notification.Message);
+    }
+
+    [Fact]
+    public async Task DuplicateDeliveryIsIgnored()
+    {
+        if (string.IsNullOrWhiteSpace(RabbitUrl)) return;
+        using var c = Client();
+        var b = await NewBranchAsync(c);
+        var (p, c1, _) = await NewProgramAsync(c);
+        var sid = await NewStudentAsync(c, b, p, [c1]);
+        var (eventId, payload) = await PayAndGetEventAsync(c, b, sid);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<LedgerDbContext>();
+        await WaitForAsync(async () => await db.Inbox.AnyAsync(x => x.Id == eventId));
+
+        // Deliver the very same event again.
+        var factory = new ConnectionFactory { Uri = new Uri(RabbitUrl!) };
+        using var conn = await factory.CreateConnectionAsync();
+        await using var ch = await conn.CreateChannelAsync();
+        var props = new BasicProperties
+        {
+            MessageId = eventId, Type = "PaymentReceived",
+            ContentType = "application/json", DeliveryMode = DeliveryModes.Persistent,
+        };
+        await ch.BasicPublishAsync("ledger.events", "payment.recorded", mandatory: true, props, Encoding.UTF8.GetBytes(payload));
+        await Task.Delay(2000);
+
+        Assert.Equal(1, await db.Inbox.CountAsync(x => x.Id == eventId));
+        Assert.Equal(1, await db.Notifications.CountAsync(n => n.EventId == eventId));
+    }
+
+    [Fact]
+    public async Task PoisonMessageGoesToTheDeadQueue()
+    {
+        if (string.IsNullOrWhiteSpace(RabbitUrl)) return;
+        var id = "poison-" + Guid.NewGuid().ToString("N");
+        var factory = new ConnectionFactory { Uri = new Uri(RabbitUrl!) };
+        using var conn = await factory.CreateConnectionAsync();
+        await using var ch = await conn.CreateChannelAsync();
+        var props = new BasicProperties
+        {
+            MessageId = id, Type = "PaymentReceived",
+            ContentType = "application/json", DeliveryMode = DeliveryModes.Persistent,
+        };
+        await ch.BasicPublishAsync("ledger.events", "payment.recorded", mandatory: true, props, Encoding.UTF8.GetBytes("not json"));
+
+        var deadline = DateTime.UtcNow.AddSeconds(25);
+        var found = false;
+        while (DateTime.UtcNow < deadline && !found)
+        {
+            var got = await ch.BasicGetAsync("ledger.notifications.dead", autoAck: true);
+            if (got is null) { await Task.Delay(300); continue; }
+            if (got.BasicProperties.MessageId == id) found = true;
+        }
+        Assert.True(found, "poison message did not reach the dead queue");
     }
 
     // DTOs

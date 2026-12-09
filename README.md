@@ -12,7 +12,7 @@ docker compose up --build
 
 A production-style **Student Fee & Due Ledger** for an IT training institute with multiple branches.
 Cashiers enroll students, collect fees, issue gap-free branch-coded receipts, reverse mistakes,
-and reconcile daily collections. Built with .NET 10, PostgreSQL, Redis and React 18 + TypeScript, with TanStack Query for server state.
+and reconcile daily collections. Built with .NET 10, PostgreSQL, Redis and RabbitMQ, plus React 18 + TypeScript with TanStack Query for server state.
 
 ## Requirements (and what does not work)
 
@@ -103,6 +103,7 @@ This repo also includes what a client deployment needs beyond the assignment:
 - **Printable receipts** - `/receipts/:receiptNo` in the UI, reachable from student details and the collection report, with print-only styling.
 - **Structured logs + correlation id** (`X-Request-Id`), health endpoints reporting PostgreSQL and Redis.
 - **nginx** serving the built SPA as a non-root container (with React Router fallback), and base images pinned to verified versions.
+- **Event-driven messaging:** the transactional outbox is published to RabbitMQ (durable topic exchange, quorum queue, publisher confirms, mandatory routing) and consumed idempotently (inbox dedupe, bounded retries with backoff, dead-letter queue). Delivery is at-least-once, never exactly-once.
 - **Runbook** in [`OPERATIONS.md`](OPERATIONS.md) plus `scripts/backup.sh` / `scripts/restore.sh`.
 - **Portable deployment hooks**: the frontend API URL can be overridden at runtime (`/config.js`), probes can use `/health/live` and `/health/ready`, and migrations can run as a separate step (`--migrate-only` with `RUN_MIGRATIONS=false` on the instances). Actual Kubernetes or AWS manifests are deliberately not part of this assignment; OPERATIONS lists the changes a team would make.
 - **Horizontal scaling**: the backend has no host port; nginx owns `BACKEND_PORT` and fronts it, so scaling needs no override file:
@@ -115,7 +116,7 @@ Still required before a real go-live: authentication/roles (the brief forbids a 
 
 ## Tests
 
-52 backend tests - 41 xUnit integration tests against a real PostgreSQL plus 11 unit cases
+55 backend tests - 44 xUnit integration tests against a real PostgreSQL plus 11 unit cases
 (mocked cache/logger with Moq, in-memory DbContext, connection-string parsing). Integration coverage: discount rounding, fee snapshot immutability,
 receipt format/sequence/no gap after failed payment, concurrent payments on one student, concurrent
 payments across branches, reversal-once + report stability, future `receivedAt` rejection,
@@ -235,7 +236,7 @@ backend/
   Models/       Student, Branch, Counter, TrainingProgram, Course, Enrollment, Payment, Reversal, OutboxEvent
   Dtos/         request/response records
   Middleware/   exception handling, request logging
-  tests/        41 integration + 11 unit cases
+  tests/        44 integration + 11 unit cases
 frontend/
   src/
     lib/          typed api client, domain types, Dhaka time, money/discount, program draft (+ unit tests)

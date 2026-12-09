@@ -145,6 +145,25 @@ public class Reversal
     public Payment Payment { get; set; } = null!;
 }
 
+/// <summary>Consumer dedupe record: an event id handled by a named consumer.</summary>
+public class InboxEvent
+{
+    public string Id { get; set; } = string.Empty;       // event id
+    public string Consumer { get; set; } = string.Empty;
+    public DateTime ProcessedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>Notification projection from consumed events, queued for an SMS/email sender.</summary>
+public class Notification
+{
+    public string Id { get; set; } = string.Empty;
+    public string EventId { get; set; } = string.Empty;
+    public string Mobile { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+    public string Status { get; set; } = "Queued";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
 /// <summary>Transactional outbox - domain events written in the same DB transaction.
 /// A production worker would publish to RabbitMQ/Kafka; here it is drained locally.</summary>
 public class OutboxEvent
@@ -152,7 +171,16 @@ public class OutboxEvent
     public string Id { get; set; } = string.Empty;
     public string Type { get; set; } = string.Empty;
     public string Payload { get; set; } = string.Empty;
+
+    /// <summary>Payload contract version, so consumers can evolve independently.</summary>
+    public int SchemaVersion { get; set; } = 1;
+
+    /// <summary>Groups events from one user action across services.</summary>
+    public string? CorrelationId { get; set; }
+
     public bool Published { get; set; }
     public int Attempts { get; set; }
+    public string? LastError { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime? PublishedAt { get; set; }
 }

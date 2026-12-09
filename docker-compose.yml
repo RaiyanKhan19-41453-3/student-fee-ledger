@@ -26,6 +26,20 @@ services:
       timeout: 3s
       retries: 20
 
+  rabbitmq:
+    restart: unless-stopped
+    image: rabbitmq:4.4.1-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ledger
+      RABBITMQ_DEFAULT_PASS: ledger
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   backend:
     restart: unless-stopped
     build: ./backend
@@ -33,12 +47,14 @@ services:
       ConnectionStrings__DefaultConnection: ${DATABASE_URL:-Host=db;Port=5432;Database=ledger;Username=postgres;Password=postgres;Command Timeout=90;Maximum Pool Size=20}
       Redis__ConnectionString: ${REDIS_URL:-redis:6379}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://ledger:ledger@rabbitmq:5672/}
       ASPNETCORE_ENVIRONMENT: Production
     expose:
       - "8080"
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/8080' || exit 1"]
       interval: 5s
@@ -113,3 +129,4 @@ services:
 volumes:
   db_data:
   redis_data:
+  rabbitmq_data:

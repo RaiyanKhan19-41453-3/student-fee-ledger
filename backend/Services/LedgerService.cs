@@ -69,11 +69,11 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             e.Courses.Select(c => new EnrollmentCourseResponse(c.CourseId, c.CourseName, c.FeeAmount)).ToList());
     }
 
-    async Task OutboxAsync(string type, object payload)
+    async Task OutboxAsync(string type, object payload, string? correlationId = null)
     {
         db.Outbox.Add(new OutboxEvent
         {
-            Id = NewId("o_"), Type = type,
+            Id = NewId("o_"), Type = type, CorrelationId = correlationId,
             Payload = System.Text.Json.JsonSerializer.Serialize(payload)
         });
         await Task.CompletedTask;
@@ -215,7 +215,7 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
                     Id = NewId("ec_"), CourseId = c.Id, CourseName = c.Name, FeeAmount = c.FeeAmount
                 });
             db.Enrollments.Add(e);
-            await OutboxAsync("EnrollmentCreated", new { e.Id, studentName, e.TotalPayable });
+            await OutboxAsync("EnrollmentCreated", new { enrollmentId = e.Id, studentName, totalPayable = e.TotalPayable }, e.Id);
 
             try { await db.SaveChangesAsync(); }
             catch (DbUpdateException ex) when (IsUniqueViolation(ex) && attempt == 0)
@@ -369,7 +369,8 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             };
             db.Payments.Add(payment);
             await OutboxAsync("PaymentReceived",
-                new { payment.Id, studentId, branchId, payment.Amount, payment.ReceiptNo });
+                new { paymentId = payment.Id, studentId, branchId, amount = payment.Amount, receiptNo = payment.ReceiptNo },
+                payment.Id);
 
             try
             {
@@ -455,7 +456,8 @@ public sealed class LedgerService(LedgerDbContext db, ICacheService cache, ILogg
             // The Payment row is NEVER touched - not even a flag. Its reversal
             // status is derived from this Reversal row everywhere it is read.
             await OutboxAsync("PaymentReversed",
-                new { r.Id, paymentId, payment.BranchId, payment.Amount, r.ReversedAt });
+                new { reversalId = r.Id, paymentId, studentId = payment.EnrollmentId, branchId = payment.BranchId,
+                      amount = payment.Amount, receiptNo = payment.ReceiptNo, reversedAt = r.ReversedAt }, r.Id);
 
             await db.SaveChangesAsync();
             await tx.CommitAsync();

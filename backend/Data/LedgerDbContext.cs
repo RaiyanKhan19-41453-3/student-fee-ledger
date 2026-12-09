@@ -15,6 +15,8 @@ public class LedgerDbContext(DbContextOptions<LedgerDbContext> options) : DbCont
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<Reversal> Reversals => Set<Reversal>();
     public DbSet<OutboxEvent> Outbox => Set<OutboxEvent>();
+    public DbSet<InboxEvent> Inbox => Set<InboxEvent>();
+    public DbSet<Notification> Notifications => Set<Notification>();
 
     protected override void OnModelCreating(ModelBuilder mb)
     {
@@ -101,6 +103,17 @@ public class LedgerDbContext(DbContextOptions<LedgerDbContext> options) : DbCont
             e.HasIndex(x => x.CreatedAt)
              .HasFilter("\"Published\" = false")
              .HasDatabaseName("IX_Outbox_Unpublished_CreatedAt");
+            e.Property(x => x.CorrelationId).HasMaxLength(100);
+            e.Property(x => x.LastError).HasMaxLength(500);
+        });
+
+        mb.Entity<InboxEvent>(e => e.HasKey(x => new { x.Id, x.Consumer }));
+
+        mb.Entity<Notification>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.EventId).IsUnique();
+            e.HasIndex(x => x.Status);
         });
     }
 }

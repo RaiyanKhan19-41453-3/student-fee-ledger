@@ -25,6 +25,17 @@ services:
       timeout: 3s
       retries: 30
 
+  test-rabbitmq:
+    image: rabbitmq:4.4.1-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ledger
+      RABBITMQ_DEFAULT_PASS: ledger
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   backend-tests:
     image: mcr.microsoft.com/dotnet/sdk:10.0.403
     working_dir: /work
@@ -34,10 +45,13 @@ services:
       DATABASE_URL: postgres://postgres:postgres@test-db:5432/ledger
       # Dedicated DB index so the cache test cannot disturb anything else.
       REDIS_URL: test-redis:6379,defaultDatabase=15
+      RABBITMQ_URL: amqp://ledger:ledger@test-rabbitmq:5672/
     depends_on:
       test-db:
         condition: service_healthy
       test-redis:
+        condition: service_healthy
+      test-rabbitmq:
         condition: service_healthy
     # Copy to a writable layer so build output never lands in the host checkout.
     command: ["bash", "-lc", "cp -r /src/. /work/ && dotnet test tests/Ledger.Tests.csproj"]

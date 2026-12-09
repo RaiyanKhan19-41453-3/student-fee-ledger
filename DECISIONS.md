@@ -62,6 +62,15 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
 - **Connection configuration precedence:** `ConnectionStrings__DefaultConnection`, then
   `DATABASE_URL`, then appsettings. A `postgres://` URI is accepted for the first two.
 
+## Messaging
+
+- **The outbox is the only bridge to the broker.** Events are written in the same PostgreSQL transaction as the payment. RabbitMQ is never the source of truth for money, balances or receipts.
+- **Publishing is confirmed and mandatory.** Durable topic exchange, durable quorum queue, persistent messages. A row is marked published only after the broker confirms it. A crash between confirm and commit republishes it, so delivery is at-least-once, not exactly-once.
+- **Consumers are idempotent.** Each event id is recorded in an `Inbox` row in the same transaction as the projected notification, so a duplicate is acknowledged without doing the work twice.
+- **Failures are bounded.** A handler failure republishes to a retry queue with exponential backoff (tracked in an `x-retry` header); after the configured maximum the message goes to a dead-letter queue instead of looping.
+- **A broker outage loses no money.** Payments commit with their outbox rows and publish when RabbitMQ returns; the API stays usable meanwhile.
+- **The consumer projects a queued notification**, not financial state. Actually sending it is an SMS/email provider's job.
+
 ## Dates and reports
 
 - **Dhaka is permanently UTC+6**, so day boundaries use a fixed offset instead of tzdata, and the
@@ -113,7 +122,6 @@ The history of corrections is in AUDIT.md and git history; this file is the reas
 - Authentication and roles, protecting the admin area.
 - TLS termination, a WAF and rate limiting.
 - A real payment gateway with settlement reconciliation.
-- A message broker and dead-letter queue behind the outbox.
 - HA PostgreSQL, read replicas, and partitioning `Payments` by month.
 - `pg_trgm` GIN indexes on `lower(Name)` and `lower(Mobile)` for very large student tables.
 - A `StudentNameHistory` table if historical spellings must be auditable.

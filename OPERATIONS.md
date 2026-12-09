@@ -106,7 +106,17 @@ This assignment ships Docker Compose only. A team deploying to Kubernetes on AWS
 - Add resource requests/limits, HPA, PodDisruptionBudget and anti-affinity for the backend.
 - Send backups to S3 and use RDS snapshots; ship logs and metrics to CloudWatch.
 
-## 8. Security checklist before go-live
+## 8. RabbitMQ messaging
+
+- Topology: `ledger.events` (topic) → `ledger.notifications` (quorum); `ledger.retry` → `ledger.notifications.retry`; `ledger.dlx` → `ledger.notifications.dead`.
+- Credentials come from `RABBITMQ_URL`. Never commit production values.
+- Queue depth: `docker compose exec rabbitmq rabbitmqctl list_queues name messages_ready messages_unacknowledged`
+- Outbox backlog: `SELECT count(*) FROM "Outbox" WHERE NOT "Published";`
+- Dead letters are kept for inspection. Inspect before replaying, and replay deliberately (republish with the same MessageId; the inbox will ignore anything already processed).
+- Alert on: outbox backlog growth, dead queue depth above zero, consumer down, repeated `x-retry` exhaustion.
+- RabbitMQ down: payments still work (outbox rows accumulate) and publishing resumes automatically. Nothing financial is lost.
+
+## 9. Security checklist before go-live
 
 - [ ] Authentication + cashier/admin roles; `/admin` protected
 - [ ] TLS everywhere

@@ -44,6 +44,8 @@ Database and data:
 - A Students master table replaced duplicated identity columns, backfilled by migration.
 - `EnrollmentCourses.CourseId` gained its missing foreign key.
 - The full migration chain was verified up, down to zero, and up again.
+- RabbitMQ integration: durable topology, publisher confirms with mandatory routing, inbox dedupe, bounded retries and a dead-letter queue, verified by end-to-end tests and a live payment.
+- The payment event payload mixed casing and the reversal event lacked the enrollment id: the consumer test caught it; the payloads were fixed.
 - The outbox had a low-selectivity boolean index and grew forever: replaced with a partial index plus 7-day retention, verified live.
 - The student list and due report aggregated every payment in the system: now scoped to the returned enrollments, probe still 47/47.
 - The student list was only paginated in the browser: the API now supports `page`/`pageSize` with `X-Total-Count`, and programs, payment history and collection rows are server-paged too; verified in the browser and by tests.

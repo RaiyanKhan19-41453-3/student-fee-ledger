@@ -1,6 +1,7 @@
 using Ledger.Data;
 using Ledger.Middleware;
 using Ledger.Services;
+using Ledger.Services.Messaging;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -33,7 +34,10 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
 // on every request scope.
 builder.Services.AddSingleton<ICacheService, CacheService>();
 builder.Services.AddScoped<ILedgerService, LedgerService>();
-builder.Services.AddHostedService<OutboxWorker>();
+builder.Services.AddSingleton<RabbitConnection>();
+builder.Services.AddHostedService<RabbitTopology>();
+builder.Services.AddHostedService<OutboxPublisher>();
+builder.Services.AddHostedService<NotificationConsumer>();
 builder.Services.AddControllers();
 builder.Services.Configure<Microsoft.AspNetCore.Mvc.ApiBehaviorOptions>(o =>
 {

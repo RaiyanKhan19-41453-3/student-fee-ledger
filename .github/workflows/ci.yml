@@ -24,6 +24,15 @@ jobs:
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s --health-timeout 3s --health-retries 20
+      rabbitmq:
+        image: rabbitmq:4.4.1-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: ledger
+          RABBITMQ_DEFAULT_PASS: ledger
+        ports: ["5672:5672"]
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s --health-timeout 5s --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -37,6 +46,7 @@ jobs:
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/ledger
           REDIS_URL: localhost:6379,defaultDatabase=15
+          RABBITMQ_URL: amqp://ledger:ledger@localhost:5672/
         run: dotnet test tests/Ledger.Tests.csproj
 
   frontend:
