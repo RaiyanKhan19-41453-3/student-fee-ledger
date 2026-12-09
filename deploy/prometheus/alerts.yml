@@ -1,0 +1,21 @@
+groups:
+  - name: ledger
+    rules:
+      - alert: LedgerTargetDown
+        expr: up{job="ledger-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Ledger backend target {{ $labels.instance }} is down"
+      - alert: LedgerHigh5xxRate
+        # Metric/label names match the Prometheus exporter output verified
+        # against the live /metrics endpoint (see commit history / README).
+        expr: |
+          sum(rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+            / clamp_min(sum(rate(http_server_request_duration_seconds_count[5m])), 1e-9) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Ledger backend 5xx rate is above 5% for 5 minutes"

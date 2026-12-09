@@ -1,0 +1,17 @@
+global:
+  scrape_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  # The backend exposes /metrics only when OTEL_PROMETHEUS_ENABLED=true.
+  # Docker DNS returns every replica IP, so each instance is scraped.
+  - job_name: ledger-backend
+    metrics_path: /metrics
+    static_configs:
+      - targets: [backend:8080]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]

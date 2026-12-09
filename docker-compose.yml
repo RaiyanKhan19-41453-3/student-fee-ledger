@@ -49,6 +49,8 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost;127.0.0.1;backend;lb}
       RABBITMQ_URL: ${RABBITMQ_URL:-amqp://ledger:ledger@rabbitmq:5672/}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_PROMETHEUS_ENABLED: ${OTEL_PROMETHEUS_ENABLED:-false}
       HANGFIRE_DASHBOARD_TOKEN: ${HANGFIRE_DASHBOARD_TOKEN:-}
       ASPNETCORE_ENVIRONMENT: Production
     expose:
@@ -129,7 +131,53 @@ services:
       timeout: 3s
       retries: 20
 
+  # Optional observability profile:
+  #   OTEL_PROMETHEUS_ENABLED=true docker compose --profile observability up -d
+  # Prometheus scrapes backend /metrics; Grafana is provisioned against it;
+  # the collector receives OTLP when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+  otel-collector:
+    restart: unless-stopped
+    image: otel/opentelemetry-collector-contrib:0.135.0
+    profiles: ["observability"]
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./deploy/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "4318:4318"
+
+  prometheus:
+    restart: unless-stopped
+    image: prom/prometheus:v3.5.0
+    profiles: ["observability"]
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    depends_on: [backend]
+
+  grafana:
+    restart: unless-stopped
+    image: grafana/grafana:12.1.0
+    profiles: ["observability"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    depends_on: [prometheus]
+
 volumes:
   db_data:
   redis_data:
   rabbitmq_data:
+  prometheus_data:
+  grafana_data:

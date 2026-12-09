@@ -116,6 +116,10 @@ if (!string.IsNullOrWhiteSpace(otlpEndpoint))
     otel.WithTracing(t => t.AddOtlpExporter(o => o.Endpoint = new Uri(otlpEndpoint)));
     otel.WithMetrics(m => m.AddOtlpExporter(o => o.Endpoint = new Uri(otlpEndpoint)));
 }
+// Prometheus pull endpoint is opt-in (the observability compose profile sets this);
+// with it off, no /metrics route exists and nothing changes.
+var prometheusEnabled = Environment.GetEnvironmentVariable("OTEL_PROMETHEUS_ENABLED") == "true";
+if (prometheusEnabled) otel.WithMetrics(m => m.AddPrometheusExporter());
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
@@ -157,6 +161,7 @@ app.UseMiddleware<RequestLoggingMiddleware>();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 // The OpenAPI document is a development aid, not a public production endpoint.
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
+if (prometheusEnabled) app.MapPrometheusScrapingEndpoint("/metrics");
 app.UseCors();
 app.MapControllers();
 app.MapHub<LedgerHub>("/hubs/ledger");
