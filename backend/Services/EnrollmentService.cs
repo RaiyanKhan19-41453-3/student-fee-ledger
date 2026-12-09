@@ -100,11 +100,16 @@ public sealed class EnrollmentService(LedgerDbContext db, IHubContext<LedgerHub>
         var q = db.Enrollments.AsNoTracking().Include(e => e.TrainingProgram).AsQueryable();
         if (!string.IsNullOrWhiteSpace(search))
         {
-            // lower + strpos, not ILIKE: EF renders ILIKE with ESCAPE '', so a
-            // literal % or _ in a name/number could never be searched.
-            var term = search.Trim().ToLowerInvariant();
-            q = q.Where(e => e.StudentName.ToLower().Contains(term)
-                          || e.Mobile.ToLower().Contains(term));
+            // ILIKE with an explicit escape character, on the plain columns, so the
+            // pg_trgm GIN indexes can serve the search. (The previous lower()+strpos
+            // form was a sequential scan; a naive ILIKE without escaping would treat
+            // a literal % or _ in the term as a wildcard - there is a regression
+            // test for exactly that.)
+            var term = search.Trim()
+                .Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+            var pattern = $"%{term}%";
+            q = q.Where(e => EF.Functions.ILike(e.StudentName, pattern, "\\")
+                          || EF.Functions.ILike(e.Mobile, pattern, "\\"));
         }
 
         var total = await q.CountAsync();

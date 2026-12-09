@@ -137,9 +137,19 @@ namespace Ledger.Migrations
 
                     b.HasIndex("BranchId");
 
+                    b.HasIndex("Mobile");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Mobile"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Mobile"), new[] { "gin_trgm_ops" });
+
                     b.HasIndex("ProgramId");
 
                     b.HasIndex("StudentId");
+
+                    b.HasIndex("StudentName");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("StudentName"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("StudentName"), new[] { "gin_trgm_ops" });
 
                     b.ToTable("Enrollments");
                 });

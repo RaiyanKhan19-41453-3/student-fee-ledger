@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Npgsql;
 using RabbitMQ.Client;
 using StackExchange.Redis;
 using Xunit;
@@ -812,6 +813,19 @@ public class LedgerTests : IClassFixture<LedgerFixture>, IDisposable
         var percent = await c.GetFromJsonAsync<List<StudentSummary>>("/students?search=100%25");
         Assert.Contains(percent!, s => s.StudentName == "Percent 100% Literal");
         Assert.DoesNotContain(percent!, s => s.StudentName == "Percent 100X Other");
+    }
+
+    [Fact]
+    public async Task StudentSearch_TrigramIndexesExist()
+    {
+        await using var conn = new NpgsqlConnection(_connectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT indexdef FROM pg_indexes WHERE tablename = 'Enrollments' AND indexdef LIKE '%gin_trgm_ops%';";
+        var defs = new List<string>();
+        await using (var r = await cmd.ExecuteReaderAsync())
+            while (await r.ReadAsync()) defs.Add(r.GetString(0));
+        Assert.Equal(2, defs.Count);
     }
 
     // ── idempotency, receipts, health ──

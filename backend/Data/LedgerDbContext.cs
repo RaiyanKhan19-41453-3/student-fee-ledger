@@ -57,6 +57,9 @@ public class LedgerDbContext(DbContextOptions<LedgerDbContext> options) : DbCont
         {
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.StudentId);
+            // Trigram indexes backing case-insensitive substring search (see TrigramSearchIndexes migration).
+            e.HasIndex(x => x.StudentName).HasMethod("gin").HasOperators("gin_trgm_ops");
+            e.HasIndex(x => x.Mobile).HasMethod("gin").HasOperators("gin_trgm_ops");
             e.Property(x => x.DiscountPercent).HasPrecision(5, 2);
             e.HasOne(x => x.Student).WithMany(s => s.Enrollments)
              .HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
